@@ -10,17 +10,6 @@
           }
         ]
       }
-    ],
-    "PreToolUse": [
-      {
-        "matcher": "Read|Edit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-python-hook.cmd\" jit_reminder.py"
-          }
-        ]
-      }
     ]
   }
 }
