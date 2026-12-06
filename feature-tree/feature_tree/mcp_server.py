@@ -11,6 +11,7 @@ from mcp.server.fastmcp import FastMCP
 from feature_tree.db import FeatureDB
 from feature_tree.markdown import generate_features_markdown, generate_workflows_markdown
 from feature_tree import embeddings
+from feature_tree import repo
 
 
 SERVER_INSTRUCTIONS = """
@@ -112,14 +113,49 @@ def _ensure_embed_worker():
     _embed_worker_started = True
 
 
-def get_project_root() -> Path:
-    """The project this server serves.
+def session_dir() -> Path:
+    """The folder this session works in.
 
     Claude Code starts one server per session and sets CLAUDE_PROJECT_DIR to
     that session's project. Other MCP clients fall back to the working directory.
     """
     project_dir = os.environ.get("CLAUDE_PROJECT_DIR")
     return Path(project_dir) if project_dir else Path(os.getcwd())
+
+
+def get_project_root() -> Path:
+    """The folder whose .feat-tree holds the map. In a git worktree, the main checkout's."""
+    return repo.map_root(session_dir())
+
+
+def _paths(paths: list[str] | None) -> list[str] | None:
+    """Paths relative to the project, whichever worktree they were given in."""
+    if paths is None:
+        return None
+    return [repo.project_relative(p, session_dir()) for p in paths]
+
+
+def _symbols(symbols: list | None) -> list | None:
+    if symbols is None:
+        return None
+    result = []
+    for sym in symbols:
+        if isinstance(sym, dict) and sym.get("location"):
+            sym = {**sym, "location": repo.project_relative(sym["location"], session_dir())}
+        result.append(sym)
+    return result
+
+
+def _list_edits(edits: dict | None) -> dict | None:
+    """Apply path handling to the files and code_symbols in add or remove."""
+    if not edits:
+        return edits
+    edits = dict(edits)
+    if isinstance(edits.get("files"), list):
+        edits["files"] = _paths(edits["files"])
+    if isinstance(edits.get("code_symbols"), list):
+        edits["code_symbols"] = _symbols(edits["code_symbols"])
+    return edits
 
 
 mcp = FastMCP(
@@ -315,7 +351,7 @@ def add_feature(
         feature = db.add_feature(
             id=id, name=name, parent_id=parent_id, description=description,
             technical_notes=technical_notes, status=status, being_modified=being_modified,
-            important_message=important_message, files=files, code_symbols=code_symbols,
+            important_message=important_message, files=_paths(files), code_symbols=_symbols(code_symbols),
             uses=uses, confidence=confidence
         )
         regenerate_markdown()
@@ -378,9 +414,9 @@ def update_feature(
         if important_message is not None:
             fields["important_message"] = important_message
         if files is not None:
-            fields["files"] = files
+            fields["files"] = _paths(files)
         if code_symbols is not None:
-            fields["code_symbols"] = code_symbols
+            fields["code_symbols"] = _symbols(code_symbols)
         if uses is not None:
             fields["uses"] = uses
         if confidence is not None:
@@ -399,7 +435,7 @@ def update_feature(
             return '{"ok":true}'
 
         try:
-            updated = db.update_feature(id, add=add, remove=remove, **fields)
+            updated = db.update_feature(id, add=_list_edits(add), remove=_list_edits(remove), **fields)
         except ValueError as e:
             return json.dumps({"ok": False, "error": str(e)})
         regenerate_markdown()
