@@ -16,85 +16,64 @@ from feature_tree import embeddings
 SERVER_INSTRUCTIONS = """
 # Feature Tree
 
-Feature Tree connects human intent to code. Workflows are journeys (broad context). Features are atomic units (focused context). Start at the right zoom level for your task with the right context in hand.
+Feature Tree connects human intent to code. Workflows are user journeys (broad context). Features are atomic code units (focused context). Both persist across sessions in the project's `.feat-tree/` folder.
 
-Searchable, persist across sessions, and grow with the project.
+## Working with it
 
-## Semantic Search
-
-Semantic search lets you jump straight to the right context without guessing or exploring. Prevents duplicates, prevents hallucination, prevents blind spots.
+- Search before implementing: `search_workflows` for the journey, then `search_features`. Semantic search finds related concepts, not just keywords: "auth" finds login, session and credentials.
+- Before changing something, use `get_workflow` and `get_feature` to see what depends on it.
+- When a design is approved, add its features as `planned` first, then the workflows that depend on them.
+- After implementing, record the files, code symbols and dependencies with `update_feature`, and set the status to `active`.
 
 ## Features
 
-Atomic, implementable code units. NOT categories.
+Atomic, implementable code units, not categories.
 
 | Bad | Good |
 |-----|------|
 | "User Authentication" (category) | AUTH.login, AUTH.register, AUTH.password_reset |
 | "Database" (too broad) | INFRA.database, INFRA.migrations |
 
-Shared infrastructure uses `INFRA.*` naming. Features declare dependencies via `uses`:
-```
-add_feature(id="AUTH.login", uses=["INFRA.database", "INFRA.rate_limiter"])
-```
+Shared infrastructure uses `INFRA.*` IDs. Features declare what they depend on with `uses`, for example `uses=["INFRA.database", "INFRA.rate_limiter"]`.
 
-## ID Convention
+`code_symbols` is a list of objects such as `[{"name": "handleLogin", "location": "src/auth/login.ts"}]`. The location is a file path without line numbers, because line numbers go stale.
 
-Use `CATEGORY.name` format:
-- Features: `AUTH.login`, `AUTH.register`, `CART.checkout`
-- Infrastructure: `INFRA.database`, `INFRA.logger`
-- Workflows: `USER_ONBOARDING.signup`, `CHECKOUT.payment_flow`
+## IDs
 
-Use `parent_id` for hierarchy: `AUTH` is parent, `AUTH.login` is child.
+Use `CATEGORY.name`: features like `AUTH.login`, infrastructure like `INFRA.logger`, workflows like `USER_ONBOARDING.signup`. Use `parent_id` for hierarchy: `AUTH` is the parent of `AUTH.login`.
 
 ## Workflows
 
-User journeys that compose features. Format: `JOURNEY.flow` (e.g., USER_ONBOARDING.signup)
+User journeys that compose features through `depends_on`. `get_workflow` shows which of those features are ready and which are still planned.
 
-Workflows link to features via `depends_on`. Check workflow to see if all dependencies are `active` (ready) or some are `planned` (blocked).
+## Field definitions
 
-## Field Definitions
+Features:
+- `description`: what it does, for a non-technical reader (explain it to a YC partner)
+- `technical_notes`: how it works and its gotchas, for a developer
 
-**Features:**
-- `description` — Explain to a YC partner (what it does, user-facing)
-- `technical_notes` — Explain to a developer (how it works, gotchas)
+Workflows:
+- `description`: what the journey is, for a non-technical reader
+- `purpose`: the technical goal, why it exists in the system
+- `steps`: the actual flow in plain language, like a walkthrough
 
-**Workflows:**
-- `description` — Explain to a YC partner (what the journey is)
-- `purpose` — Technical goal (why it exists in the system)
-- `steps` — The actual flow in plain language, like a walkthrough
+## Updates replace lists
 
-## How Updates Work
-
-**Updates OVERRIDE, not append.** To add a file to existing list:
-1. `get_feature(id)` → see current files
-2. `update_feature(id, files=[...all files including new one...])`
-
-To remove something:
-1. `get_feature(id)` → see current values
-2. `update_feature(id, files=[...remaining files...])` — full list without removed item
-
-## When to Update
-
-- **Search BEFORE implementing** (always)
-- **Create/update AFTER implementing** — when you know actual files, symbols, dependencies
-
-`being_modified` is for **handoff only** — when handing off mid-task (usually context window limit). Set it and document progress in handoff file so next Claude can continue.
+An update replaces a list field instead of adding to it. To add a file, call `get_feature`, then `update_feature` with the full list including the new file. Removing works the same way.
 
 ## Status
 
-Status tells you what you CAN DO with something:
+| Status | Meaning | What you can do |
+|--------|---------|-----------------|
+| `planned` | Designed, not in code | Don't depend on it yet. Implement it first. |
+| `active` | Implemented and working | Safe to use and depend on |
+| `archived` | Deprecated or removed | Don't use it. Update things that depend on it. |
 
-| Status | Meaning | Action |
-|--------|---------|--------|
-| `planned` | Designed, not in code | Don't depend on it yet. Implement first. |
-| `active` | Implemented, working | Safe to use and depend on |
-| `archived` | Deprecated/removed | Don't use. Update things depending on it. |
+A workflow is blocked while any feature it depends on is `planned`, and broken if one is `archived`.
 
-**Workflow readiness:**
-- depends_on has `planned` → Blocked (implement features first)
-- depends_on has `archived` → Broken (remove from depends_on)
-- All depends_on `active` → Ready
+## Unfinished work
+
+`being_modified` (building, refactoring, fixing or extending) marks a feature whose work isn't finished, so the next session or agent knows to continue it. Set it back to `none` when the work is done. `important_message` is a note for whoever works on the feature next.
 """
 
 def _embedding_status_callback(item_type: str, item_id: str, status: dict):
@@ -255,9 +234,9 @@ def add_feature(
 ) -> str:
     """Create a new feature. Record what you're building.
 
-    When: AFTER implementing (when you know the actual files/symbols).
+    When: a design is approved (status planned), or you implemented something that has no entry yet.
     Fields: description (YC partner), technical_notes (developer), files, code_symbols, uses.
-    code_symbols format: [{name, location, valid}]"""
+    code_symbols format: [{"name": ..., "location": <file path>}]"""
     db = get_db()
     try:
         # Validate uses references
@@ -305,7 +284,7 @@ def update_feature(
 ) -> str:
     """Update a feature with new info. Updates OVERRIDE, not append.
 
-    When: AFTER implementing to record files/symbols. For handoff, set being_modified.
+    When: AFTER implementing, to record files and symbols. To mark unfinished work, set being_modified.
     To add to a list: get_feature first, then update with full list.
     important_message: sticky note for next Claude session.
     Call with just id (no other params) to retry failed embedding."""
@@ -533,7 +512,7 @@ def add_workflow(
 ) -> str:
     """Create a user journey. Workflows compose features into experiences.
 
-    When: During brainstorming to document user flows.
+    When: a design is approved, after adding the features it depends on.
     Fields: description (YC partner), purpose (technical), steps (walkthrough), depends_on (feature IDs)."""
     db = get_db()
     try:

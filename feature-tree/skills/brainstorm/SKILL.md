@@ -241,10 +241,10 @@ Write to `docs/plans/YYYY-MM-DD-<topic>.md`
 
 ### 2. Create in Feature Tree
 
-Create the workflows and features in Feature Tree:
+Create the features first, as `planned`, then the workflows that depend on them:
 ```
-add_workflow(id="...", name="...", description="...", purpose="...", steps=[...], depends_on=[...])
 add_feature(id="...", name="...", description="...", technical_notes="...", uses=[...])
+add_workflow(id="...", name="...", description="...", purpose="...", steps=[...], depends_on=[...])
 ```
 
 ### 3. Sync to Memory
