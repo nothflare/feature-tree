@@ -439,11 +439,12 @@ def search_features(query: str) -> str:
                         item["uses_count"] = len(uses_list)
                 if r.get("confidence"):
                     item["confidence"] = r["confidence"]
-                problems, elsewhere = checker.check(r)
+                problems, _, branches = checker.check_detail(r)
                 if problems:
                     item["may_be_stale"] = "; ".join(problems)
-                if elsewhere:
-                    item["not_in_this_checkout"] = "; ".join(elsewhere)
+                if branches:
+                    # get_feature has the full detail; one word keeps results readable.
+                    item["only_on_branch"] = branches[0]
                 changing = [l.branch for l in recent if fid in l.features]
                 if changing:
                     item["changing_in"] = changing
@@ -1018,7 +1019,8 @@ def delete_workflow(id: str) -> str:
 
 
 @mcp.tool()
-def index(features: list[dict] | None = None, workflows: list[dict] | None = None) -> str:
+def index(features: list[dict] | None = None, workflows: list[dict] | None = None,
+          file: str | None = None) -> str:
     """Create or update many features and workflows in one call and one transaction.
 
     When: mapping a codebase, or recording an implementation run that touched several entries.
@@ -1027,8 +1029,27 @@ def index(features: list[dict] | None = None, workflows: list[dict] | None = Non
     directly replaces the list; use "add" / "remove" inside an entry to edit lists.
     Features are written first, so workflows can depend on features from the same call.
     An invalid entry is skipped and reported; the rest are written.
+    file: a JSON file with {"features": [...], "workflows": [...]}, for batches too large to pass
+    in a call; a path relative to the project, or absolute. Its entries are added to any given here.
+    A feature entry with "checked": true confirms it still matches the code and clears a stale mark.
     Returns: created and updated IDs, errors, and warnings about references to unknown IDs."""
-    features, workflows = features or [], workflows or []
+    features, workflows = list(features or []), list(workflows or [])
+    if file:
+        path = Path(file).expanduser()
+        if not path.is_absolute():
+            path = next((base / file for base in (session_dir(), get_project_root()) if (base / file).exists()),
+                        session_dir() / file)
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return json.dumps({"ok": False, "error": f"{file} not found"})
+        except (OSError, ValueError) as e:
+            return json.dumps({"ok": False, "error": f"{file} could not be read as JSON: {e}"})
+        if not isinstance(payload, dict) or not isinstance(payload.get("features", []), list) \
+                or not isinstance(payload.get("workflows", []), list):
+            return json.dumps({"ok": False, "error": f'{file} must hold {{"features": [...], "workflows": [...]}}'})
+        features += payload.get("features", [])
+        workflows += payload.get("workflows", [])
     if not features and not workflows:
         return json.dumps({"ok": False, "error": "Give a list of features or workflows."})
 
@@ -1045,12 +1066,14 @@ def index(features: list[dict] | None = None, workflows: list[dict] | None = Non
                 entry[key] = _list_edits(entry[key])
         if isinstance(entry.get("links"), list):
             entry["links"] = _links(entry["links"])
-        if _touches_code(entry, entry.get("add"), entry.get("remove")):
+        checked = entry.pop("checked", False)
+        if checked or _touches_code(entry, entry.get("add"), entry.get("remove")):
             entry["written_commit"] = head
         prepared.append(entry)
     prepared_workflows = []
     for entry in workflows:
         entry = dict(entry)
+        entry.pop("checked", None)  # workflows have no code to check
         if isinstance(entry.get("links"), list):
             entry["links"] = _links(entry["links"])
         for key in ("add", "remove"):

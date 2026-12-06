@@ -151,7 +151,7 @@ You can also set the key and the other options as environment variables, for exa
 |------|---------|
 | `add_feature(...)` | Create a feature: `planned` when a design is approved, or after building something new |
 | `update_feature(...)` | Update files, symbols, notes after implementing; `checked=True` confirms it still matches the code |
-| `index(features, workflows)` | Create or update many entries in one call |
+| `index(features, workflows, file)` | Create or update many entries in one call; `file` reads a large batch from JSON |
 | `add_workflow(...)` | Create a workflow, after the features it depends on |
 | `update_workflow(...)` | Update steps, dependencies |
 | `delete_feature(id)` | Archive (active) or delete (planned) |

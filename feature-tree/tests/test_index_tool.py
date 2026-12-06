@@ -75,3 +75,15 @@ def test_an_entry_that_fails_partway_leaves_nothing(monkeypatch, tmp_path):
     assert out["created"] == ["A.whole"]
     assert out["errors"][0]["id"] == "A.half"
     assert "not found" in mcp_server.update_feature("A.half", name="x")
+
+
+def test_index_reads_a_file(monkeypatch, tmp_path):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    batch = {"features": [{"id": f"BULK.f{i}", "name": f"Feature {i}", "technical_notes": "x" * 2000} for i in range(300)],
+             "workflows": [{"id": "BULK.flow", "name": "Flow", "depends_on": ["BULK.f0", "BULK.f1"]}]}
+    (tmp_path / "batch.json").write_text(json.dumps(batch))
+    out = run(file="batch.json")
+    assert len(out["created"]) == 301 and out["ok"]
+    assert run(file="missing.json") == {"ok": False, "error": "missing.json not found"}
+    (tmp_path / "bad.json").write_text("[1, 2]")
+    assert "must hold" in run(file="bad.json")["error"]

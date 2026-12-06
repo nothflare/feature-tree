@@ -98,3 +98,12 @@ def test_planned_entries_without_code_are_not_checked(project):
     mcp_server.add_feature(id="AUTH.totp", name="One-time codes")
     out = mcp_server.get_feature("AUTH.totp")
     assert "May be stale" not in out and "Checked:" not in out
+
+
+def test_index_can_confirm_many_entries(project):
+    (project / "src" / "login.ts").write_text("export function handleLogin() { return 9 }\n")
+    git(project, "commit", "-qam", "change")
+    assert "changed since" in mcp_server.get_feature("AUTH.login")
+    out = json.loads(mcp_server.index(features=[{"id": "AUTH.login", "checked": True}]))
+    assert out["updated"] == ["AUTH.login"]
+    assert "Checked: files and symbols found" in mcp_server.get_feature("AUTH.login")

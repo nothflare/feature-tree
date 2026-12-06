@@ -143,6 +143,8 @@ index(features=[
 
 The result lists what was created and updated, skipped entries with the reason, and warnings about `uses` that point to unknown IDs.
 
+For a large codebase, write the entries to a JSON file (`{"features": [...], "workflows": [...]}`) and call `index(file="<path>")` instead of passing them in the call.
+
 ### Step 1.5: User Checkpoint
 
 Present results and offer choices:

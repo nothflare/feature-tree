@@ -91,3 +91,14 @@ def test_code_only_in_another_worktree_is_not_stale(monkeypatch, checkout):
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(lane))
     out = mcp_server.get_feature("NEW.thing")
     assert "Checked: files and symbols found" in out and "Not in this checkout" not in out
+
+
+def test_search_names_the_branch_in_one_word(monkeypatch, checkout):
+    main, lane = checkout
+    (lane / "src" / "new.ts").write_text("export function fresh() {}")
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(main))
+    monkeypatch.delenv("FT_EMBEDDING_API_KEY", raising=False)
+    monkeypatch.delenv("FT_PLUGIN_EMBEDDING_API_KEY", raising=False)
+    mcp_server.add_feature(id="NEW.thing", name="New thing", files=["src/new.ts"])
+    result = json.loads(mcp_server.search_features("New thing").split("\n", 1)[1])[0]
+    assert result["only_on_branch"] == "lane" and "not_in_this_checkout" not in result

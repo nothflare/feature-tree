@@ -117,7 +117,12 @@ class Checker:
         return self.check(feature)[0]
 
     def check(self, feature: dict) -> tuple[list[str], list[str]]:
-        """(reasons the entry may be stale, code found only on other branches).
+        """(reasons the entry may be stale, notes about code found only on other branches)."""
+        problems, notes, _ = self.check_detail(feature)
+        return problems, notes
+
+    def check_detail(self, feature: dict) -> tuple[list[str], list[str], list[str]]:
+        """(stale reasons, notes about code only on other branches, those branches, shortest first).
 
         A file or symbol missing here but present in another worktree is not stale:
         it hasn't been merged into this branch yet, so it is reported separately.
@@ -169,8 +174,9 @@ class Checker:
                 problems.append(f"changed since {commit[:7]}: " + ", ".join(touched))
 
         notes = []
+        branches: list[str] = []
         if elsewhere:
             branches = sorted({b for bs in elsewhere.values() for b in bs}, key=lambda b: (len(b), b))
             shown = ", ".join(branches[:3]) + (f" and {len(branches) - 3} more" if len(branches) > 3 else "")
             notes.append(f"only on other branches ({shown}): " + ", ".join(elsewhere))
-        return problems, notes
+        return problems, notes, branches

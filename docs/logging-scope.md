@@ -41,10 +41,10 @@ After that, update an entry only when converged code changes it: a mending pass,
 
 ## How to write
 
-- Write several entries with `index`, not one call each.
+- Write several entries with `index`, not one call each. For a large batch, write it to a JSON file and pass `file=`.
 - Add to lists with `add` and `remove`. Several agents can do this at the same time.
 - Write descriptions for someone who wasn't in the session, and technical notes for a developer.
-- When an entry is marked as possibly stale, check the code, fix the entry, and confirm it with `checked=True`.
+- When an entry is marked as possibly stale, check the code, fix the entry, and confirm it with `checked=True`. Confirm many at once with `index` entries such as `{"id": "AUTH.login", "checked": true}`.
 
 ## A quick test
 
