@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Session start hook: inject the project's CONTEXT.md and the workflow-first reminder."""
+"""Session start hook: inject the project's CONTEXT.md.
+
+handoff.md and the other memories are loaded by the ft-mem plugin's hook.
+"""
 import json
 import sys
 from pathlib import Path
@@ -12,40 +15,24 @@ def main():
         input_data = {}
 
     cwd = input_data.get("cwd", "")
-    if not cwd:
+    context_file = Path(cwd) / ".feat-tree" / "CONTEXT.md" if cwd else None
+    if not context_file or not context_file.exists():
         print(json.dumps({}))
         return
 
-    # Build context
-    context_parts = []
+    try:
+        context_text = context_file.read_text(encoding="utf-8").strip()
+    except Exception:
+        print(json.dumps({}))
+        return
 
-    # Workflow-first reminder
-    context_parts.append("""## Workflow-First Approach
-
-Start at the right zoom level:
-- **Workflows** = broad context (user journeys)
-- **Features** = focused context (atomic code units)  
-- **Code** = finest detail (files, symbols)
-
-Search before implementing. Update after implementing.""")
-
-    # Check for CONTEXT.md
-    context_file = Path(cwd) / ".feat-tree" / "CONTEXT.md"
-    if context_file.exists():
-        try:
-            context_text = context_file.read_text(encoding="utf-8").strip()
-            if not context_text.startswith("#"):
-                context_text = "# CONTEXT\n\n" + context_text
-            context_parts.append(context_text)
-        except Exception:
-            pass
-
-    # handoff.md and the other memories are loaded by the ft-mem plugin's hook.
+    if not context_text.startswith("#"):
+        context_text = "# CONTEXT\n\n" + context_text
 
     output = {
         "hookSpecificOutput": {
             "hookEventName": "SessionStart",
-            "additionalContext": "\n\n".join(context_parts)
+            "additionalContext": context_text
         }
     }
     print(json.dumps(output))
