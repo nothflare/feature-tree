@@ -45,6 +45,23 @@ def merge_list(field: str, current: list, add: list | None, remove: list | None)
     return [item for item in result if item not in (remove or [])]
 
 
+# Fields an index entry may carry, besides "id".
+INDEX_FIELDS = {
+    "features": {"name", "parent_id", "description", "technical_notes", "status", "being_modified",
+                 "important_message", "files", "code_symbols", "uses", "confidence", "commit_ids",
+                 "add", "remove"},
+    "workflows": {"name", "parent_id", "description", "purpose", "depends_on", "mermaid", "status",
+                  "confidence", "being_modified", "important_message", "steps", "add", "remove"},
+}
+# Fields the add routines take directly; the rest are written right after the insert.
+ADD_FIELDS = {
+    "features": {"name", "parent_id", "description", "uses", "confidence", "status", "being_modified",
+                 "important_message", "files", "code_symbols", "technical_notes"},
+    "workflows": {"name", "parent_id", "description", "purpose", "depends_on", "mermaid", "confidence",
+                  "being_modified", "important_message", "steps"},
+}
+
+
 class FeatureDB:
     def __init__(self, db_path: str = "features.db"):
         self.db_path = db_path
@@ -364,7 +381,8 @@ class FeatureDB:
         important_message: Optional[str] = None,
         files: Optional[list[str]] = None,
         code_symbols: Optional[list[dict]] = None,
-        technical_notes: Optional[str] = None
+        technical_notes: Optional[str] = None,
+        commit: bool = True,
     ) -> dict:
         now = datetime.now(UTC).isoformat()
         uses_json = json.dumps(uses) if uses else None
@@ -378,7 +396,8 @@ class FeatureDB:
              being_modified, important_message, files_json, symbols_json, technical_notes, now, now)
         )
         self._sync_fts(id)
-        self.conn.commit()
+        if commit:
+            self.conn.commit()
         return self.get_feature(id)
 
     def list_active_ids(self, item_type: str) -> list[str]:
@@ -386,6 +405,57 @@ class FeatureDB:
         table = {"feature": "features", "workflow": "workflows"}[item_type]
         rows = self.conn.execute(f"SELECT id FROM {table} WHERE status != 'archived'").fetchall()
         return [row[0] for row in rows]
+
+    def index_entries(self, features: list[dict], workflows: list[dict]) -> dict:
+        """Create or update many entries in one write transaction.
+
+        Features are written before workflows, so a workflow can depend on a
+        feature from the same batch. An invalid entry is skipped and reported;
+        the others are still written.
+        """
+        created, updated, errors = [], [], []
+        self._begin_write()
+        try:
+            for table, entries in (("features", features), ("workflows", workflows)):
+                get = self.get_feature if table == "features" else self.get_workflow
+                insert = self.add_feature if table == "features" else self.add_workflow
+                write = self._write_feature if table == "features" else self._write_workflow
+                for raw in entries:
+                    entry = dict(raw)
+                    item_id = entry.pop("id", None)
+                    if not item_id:
+                        errors.append({"id": None, "error": "missing id"})
+                        continue
+                    unknown = set(entry) - INDEX_FIELDS[table]
+                    if unknown:
+                        errors.append({"id": item_id, "error": f"unknown fields: {', '.join(sorted(unknown))}"})
+                        continue
+                    add, remove = entry.pop("add", None), entry.pop("remove", None)
+                    try:
+                        if get(item_id):
+                            self._apply_list_edits(table, item_id, entry, add, remove)
+                            if entry:
+                                write(item_id, entry, commit=False)
+                            updated.append(item_id)
+                            continue
+                        if not entry.get("name"):
+                            errors.append({"id": item_id, "error": "a new entry needs a name"})
+                            continue
+                        direct = {k: v for k, v in entry.items() if k in ADD_FIELDS[table]}
+                        rest = {k: v for k, v in entry.items() if k not in ADD_FIELDS[table]}
+                        insert(id=item_id, commit=False, **direct)
+                        if add or remove:
+                            self._apply_list_edits(table, item_id, rest, add, remove)
+                        if rest:
+                            write(item_id, rest, commit=False)
+                        created.append(item_id)
+                    except (ValueError, sqlite3.Error) as e:
+                        errors.append({"id": item_id, "error": str(e)})
+            self.conn.commit()
+        except Exception:
+            self.conn.rollback()
+            raise
+        return {"created": created, "updated": updated, "errors": errors}
 
     def count_entries(self) -> dict:
         """Count features and workflows that aren't archived."""
@@ -417,7 +487,7 @@ class FeatureDB:
             self.conn.rollback()
             raise
 
-    def _write_feature(self, id: str, fields: dict) -> Optional[dict]:
+    def _write_feature(self, id: str, fields: dict, commit: bool = True) -> Optional[dict]:
         # Convert lists to JSON
         for key in ["code_symbols", "files", "commit_ids", "uses"]:
             if key in fields and isinstance(fields[key], list):
@@ -433,7 +503,8 @@ class FeatureDB:
             values
         )
         self._sync_fts(id)
-        self.conn.commit()
+        if commit:
+            self.conn.commit()
         return self.get_feature(id)
 
     def get_features_using(self, feature_id: str) -> list[dict]:
@@ -555,7 +626,8 @@ class FeatureDB:
         confidence: Optional[str] = None,
         being_modified: str = "none",
         important_message: Optional[str] = None,
-        steps: Optional[list[str]] = None
+        steps: Optional[list[str]] = None,
+        commit: bool = True,
     ) -> dict:
         now = datetime.now(UTC).isoformat()
         depends_json = json.dumps(depends_on) if depends_on else None
@@ -568,7 +640,8 @@ class FeatureDB:
              being_modified, important_message, steps_json, now, now)
         )
         self._sync_workflow_fts(id)
-        self.conn.commit()
+        if commit:
+            self.conn.commit()
         return {"ok": True}
 
     def get_workflow(self, id: str) -> Optional[dict]:
@@ -638,7 +711,7 @@ class FeatureDB:
             self.conn.rollback()
             raise
 
-    def _write_workflow(self, id: str, fields: dict) -> Optional[dict]:
+    def _write_workflow(self, id: str, fields: dict, commit: bool = True) -> Optional[dict]:
         # Convert lists to JSON
         for key in ["depends_on", "steps"]:
             if key in fields and isinstance(fields[key], list):
@@ -654,7 +727,8 @@ class FeatureDB:
             values
         )
         self._sync_workflow_fts(id)
-        self.conn.commit()
+        if commit:
+            self.conn.commit()
         return self.get_workflow(id)
 
     def has_protected_workflow_children(self, id: str) -> bool:

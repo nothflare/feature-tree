@@ -25,6 +25,7 @@ Feature Tree connects human intent to code. Workflows are user journeys (broad c
 - Before changing something, use `get_workflow` and `get_feature` to see what depends on it.
 - When a design is approved, add its features as `planned` first, then the workflows that depend on them.
 - After implementing, record the files, code symbols and dependencies with `update_feature`, and set the status to `active`.
+- To write many entries at once, for example when mapping a codebase or recording a run that touched several features, use `index` with a list instead of one call per entry.
 
 ## Projects without a feature tree
 
@@ -844,6 +845,66 @@ def delete_workflow(id: str) -> str:
             regenerate_markdown()
             embeddings.delete_workflow_embedding(id, get_feat_tree_dir())
         return json.dumps(result)
+    finally:
+        db.close()
+
+
+@mcp.tool()
+def index(features: list[dict] | None = None, workflows: list[dict] | None = None) -> str:
+    """Create or update many features and workflows in one call and one transaction.
+
+    When: mapping a codebase, or recording an implementation run that touched several entries.
+    Each entry has the fields of add_feature / add_workflow and needs an "id"; a new entry also
+    needs a "name". An existing entry is updated with only the fields given. A list field given
+    directly replaces the list; use "add" / "remove" inside an entry to edit lists.
+    Features are written first, so workflows can depend on features from the same call.
+    An invalid entry is skipped and reported; the rest are written.
+    Returns: created and updated IDs, errors, and warnings about references to unknown IDs."""
+    features, workflows = features or [], workflows or []
+    if not features and not workflows:
+        return json.dumps({"ok": False, "error": "Give a list of features or workflows."})
+
+    prepared = []
+    for entry in features:
+        entry = dict(entry)
+        if isinstance(entry.get("files"), list):
+            entry["files"] = _paths(entry["files"])
+        if isinstance(entry.get("code_symbols"), list):
+            entry["code_symbols"] = _symbols(entry["code_symbols"])
+        for key in ("add", "remove"):
+            if isinstance(entry.get(key), dict):
+                entry[key] = _list_edits(entry[key])
+        prepared.append(entry)
+
+    db = get_db()
+    try:
+        result = db.index_entries(prepared, workflows)
+
+        warnings = []
+        for kind, entries, field in (("feature", prepared, "uses"), ("workflow", workflows, "depends_on")):
+            for entry in entries:
+                refs = list(entry.get(field) or []) + list((entry.get("add") or {}).get(field) or [])
+                for ref in refs:
+                    if not db.get_feature(ref):
+                        warnings.append(f"{entry.get('id')}: {field} references unknown feature {ref}")
+
+        written = set(result["created"]) | set(result["updated"])
+        if written:
+            regenerate_markdown()
+            _ensure_embed_worker()
+            for entry in prepared:
+                if entry.get("id") in written:
+                    embeddings.queue_embed_feature(db, entry["id"])
+            for entry in workflows:
+                if entry.get("id") in written:
+                    embeddings.queue_embed_workflow(db, entry["id"])
+
+        out = {"ok": not result["errors"], "created": result["created"], "updated": result["updated"]}
+        if result["errors"]:
+            out["errors"] = result["errors"]
+        if warnings:
+            out["warnings"] = warnings
+        return json.dumps(out, ensure_ascii=False)
     finally:
         db.close()
 
