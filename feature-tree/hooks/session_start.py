@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Session start hook: create session mapping, inject context, and workflow-first reminder."""
+"""Session start hook: inject the project's CONTEXT.md and the workflow-first reminder."""
 import json
 import sys
 from pathlib import Path
@@ -16,27 +16,6 @@ def main():
         print(json.dumps({}))
         return
 
-    feat_tree_home = Path.home() / ".feat-tree"
-    feat_tree_home.mkdir(parents=True, exist_ok=True)
-    sessions_file = feat_tree_home / "sessions.json"
-
-    # Load existing sessions map: {project_path: session_id}
-    try:
-        sessions = json.loads(sessions_file.read_text(encoding="utf-8"))
-    except:
-        sessions = {}
-
-    # Reuse existing ID for this project, or assign next available
-    if cwd in sessions:
-        session_id = sessions[cwd]
-    else:
-        session_id = max(sessions.values(), default=0) + 1
-        sessions[cwd] = session_id
-        sessions_file.write_text(json.dumps(sessions), encoding="utf-8")
-
-    # Also write to current-project for backwards compatibility
-    (feat_tree_home / "current-project").write_text(cwd, encoding="utf-8")
-
     # Build context
     context_parts = []
 
@@ -49,8 +28,6 @@ Start at the right zoom level:
 - **Code** = finest detail (files, symbols)
 
 Search before implementing. Update after implementing.""")
-
-    context_parts.append(f"FT_SESSION={session_id}")
 
     # Check for CONTEXT.md
     context_file = Path(cwd) / ".feat-tree" / "CONTEXT.md"

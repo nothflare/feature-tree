@@ -95,16 +95,12 @@ Status tells you what you CAN DO with something:
 - depends_on has `planned` → Blocked (implement features first)
 - depends_on has `archived` → Broken (remove from depends_on)
 - All depends_on `active` → Ready
-
-## Session
-
-If you see `FT_SESSION=N` in context, pass `s=N` to all Feature Tree tools to avoid file conflicts with concurrent projects.
 """
 
 def _embedding_status_callback(item_type: str, item_id: str, status: dict):
     """Callback from background embedding worker to update DB status."""
     # Worker has its own DB connection, this uses a fresh one for status updates
-    db = get_db(None)
+    db = get_db()
     try:
         status_json = json.dumps(status)
         if item_type == "feature":
@@ -120,42 +116,24 @@ def _embedding_status_callback(item_type: str, item_id: str, status: dict):
 _embed_worker_started = False
 
 
-def _ensure_embed_worker(session_id: int | None = None):
+def _ensure_embed_worker():
     """Start embedding worker if not already running."""
     global _embed_worker_started
     if not _embed_worker_started:
-        db_path = get_feat_tree_dir(session_id)
+        db_path = get_feat_tree_dir()
         embeddings.start_embed_worker(db_path, _embedding_status_callback)
         _embed_worker_started = True
 
 
-def get_project_root(session_id: int | None = None) -> Path:
-    """Get project root from session ID or fallback chain."""
-    feat_tree_home = Path.home() / ".feat-tree"
+def get_project_root() -> Path:
+    """The project this server serves.
 
-    # 1. Session ID lookup (supports concurrent sessions)
-    if session_id is not None:
-        sessions_file = feat_tree_home / "sessions.json"
-        if sessions_file.exists():
-            try:
-                sessions = json.loads(sessions_file.read_text(encoding="utf-8"))
-                # sessions is {project_path: session_id}, reverse lookup
-                for project, sid in sessions.items():
-                    if sid == session_id:
-                        return Path(project)
-            except Exception:
-                pass
+    Claude Code starts one server per session and sets CLAUDE_PROJECT_DIR to
+    that session's project. Other MCP clients fall back to the working directory.
+    """
+    project_dir = os.environ.get("CLAUDE_PROJECT_DIR")
+    return Path(project_dir) if project_dir else Path(os.getcwd())
 
-    # 2. Hook-written file (backwards compatibility)
-    current_project_file = feat_tree_home / "current-project"
-    if current_project_file.exists():
-        try:
-            return Path(current_project_file.read_text(encoding="utf-8").strip())
-        except Exception:
-            pass
-
-    # 3. Fallback to cwd
-    return Path(os.getcwd())
 
 mcp = FastMCP(
     "feature-tree",
@@ -163,21 +141,21 @@ mcp = FastMCP(
 )
 
 
-def get_feat_tree_dir(session_id: int | None = None) -> Path:
+def get_feat_tree_dir() -> Path:
     """Get the .feat-tree directory, creating if needed."""
-    feat_tree_dir = get_project_root(session_id) / ".feat-tree"
+    feat_tree_dir = get_project_root() / ".feat-tree"
     feat_tree_dir.mkdir(exist_ok=True)
     return feat_tree_dir
 
 
-def get_db(session_id: int | None = None) -> FeatureDB:
-    db_path = get_feat_tree_dir(session_id) / "features.db"
+def get_db() -> FeatureDB:
+    db_path = get_feat_tree_dir() / "features.db"
     return FeatureDB(str(db_path))
 
 
-def regenerate_markdown(session_id: int | None = None):
-    db = get_db(session_id)
-    feat_tree_dir = get_feat_tree_dir(session_id)
+def regenerate_markdown():
+    db = get_db()
+    feat_tree_dir = get_feat_tree_dir()
 
     # Generate FEATURES.md
     features_md = generate_features_markdown(db)
@@ -191,17 +169,9 @@ def regenerate_markdown(session_id: int | None = None):
 
 
 @mcp.tool()
-def debug_cwd() -> str:
-    """Returns path info for debugging."""
-    current_project_file = Path.home() / ".feat-tree" / "current-project"
-    hook_path = current_project_file.read_text(encoding="utf-8").strip() if current_project_file.exists() else "(not found)"
-    return f"os.getcwd(): {os.getcwd()}\nhook file: {hook_path}\nget_project_root(): {get_project_root()}"
-
-
-@mcp.tool()
-def resync_fts(s: int | None = None) -> str:
+def resync_fts() -> str:
     """Rebuild FTS search index. Use if file/symbol search returns empty results."""
-    db = get_db(s)
+    db = get_db()
     try:
         db._resync_all_fts()
         db.conn.commit()
@@ -211,14 +181,14 @@ def resync_fts(s: int | None = None) -> str:
 
 
 @mcp.tool()
-def search_features(query: str, s: int | None = None) -> str:
+def search_features(query: str) -> str:
     """Find features by concept, not just keyword. "auth" finds login, session, credentials.
 
     When: BEFORE implementing anything. Prevents duplicates, finds existing solutions.
     Returns: id, name, status, parent_id, uses_count."""
-    db = get_db(s)
+    db = get_db()
     try:
-        db_path = get_feat_tree_dir(s)
+        db_path = get_feat_tree_dir()
 
         # Semantic search first (top 10) - wrapped in try/except for robustness
         try:
@@ -272,14 +242,13 @@ def add_feature(
     code_symbols: list[dict] | None = None,
     uses: list[str] | None = None,
     confidence: str | None = None,
-    s: int | None = None
 ) -> str:
     """Create a new feature. Record what you're building.
 
     When: AFTER implementing (when you know the actual files/symbols).
     Fields: description (YC partner), technical_notes (developer), files, code_symbols, uses.
     code_symbols format: [{name, location, valid}]"""
-    db = get_db(s)
+    db = get_db()
     try:
         # Validate uses references
         warnings = []
@@ -294,10 +263,10 @@ def add_feature(
             important_message=important_message, files=files, code_symbols=code_symbols,
             uses=uses, confidence=confidence
         )
-        regenerate_markdown(s)
+        regenerate_markdown()
 
         # Queue for background embedding (non-blocking, persistent)
-        _ensure_embed_worker(s)
+        _ensure_embed_worker()
         if embeddings.queue_embed_feature(db, id):
             db.update_feature(id, embedding_status=json.dumps({"status": "pending"}))
 
@@ -323,7 +292,6 @@ def update_feature(
     uses: list[str] | None = None,
     confidence: str | None = None,
     commit_ids: list[str] | None = None,
-    s: int | None = None
 ) -> str:
     """Update a feature with new info. Updates OVERRIDE, not append.
 
@@ -331,7 +299,7 @@ def update_feature(
     To add to a list: get_feature first, then update with full list.
     important_message: sticky note for next Claude session.
     Call with just id (no other params) to retry failed embedding."""
-    db = get_db(s)
+    db = get_db()
     try:
         fields = {}
         if name is not None:
@@ -361,19 +329,19 @@ def update_feature(
         if not fields:
             feature = db.get_feature(id)
             if feature:
-                _ensure_embed_worker(s)
+                _ensure_embed_worker()
                 if embeddings.queue_embed_feature(db, id):
                     db.update_feature(id, embedding_status=json.dumps({"status": "pending"}))
                     return '{"ok":true,"message":"embedding queued"}'
             return '{"ok":true}'
 
         updated = db.update_feature(id, **fields)
-        regenerate_markdown(s)
+        regenerate_markdown()
 
         # Re-embed if any searchable text changed
         text_fields = {"name", "description", "technical_notes", "files", "code_symbols", "uses"}
         if updated and fields.keys() & text_fields:
-            _ensure_embed_worker(s)
+            _ensure_embed_worker()
             if embeddings.queue_embed_feature(db, id):
                 db.update_feature(id, embedding_status=json.dumps({"status": "pending"}))
 
@@ -383,12 +351,12 @@ def update_feature(
 
 
 @mcp.tool()
-def get_feature(id: str, s: int | None = None) -> str:
+def get_feature(id: str) -> str:
     """Full context for a feature: files, symbols, what it uses, what uses IT, linked workflows.
 
     When: AFTER search to zoom in. BEFORE modifying to see impact.
     Returns: status, files, symbols, uses, used_by, linked_workflows."""
-    db = get_db(s)
+    db = get_db()
     try:
         f = db.get_feature(id)
         if not f:
@@ -478,17 +446,17 @@ def get_feature(id: str, s: int | None = None) -> str:
 
 
 @mcp.tool()
-def delete_feature(id: str, s: int | None = None) -> str:
+def delete_feature(id: str) -> str:
     """Remove a feature. Planned → hard delete. Active → archived (recoverable).
 
     When: AFTER deleting the code. Check what depends on it first."""
-    db = get_db(s)
+    db = get_db()
     try:
         result = db.delete_feature(id)
         if result.get("ok"):
-            regenerate_markdown(s)
+            regenerate_markdown()
             # Remove from embeddings index
-            embeddings.delete_feature_embedding(id, get_feat_tree_dir(s))
+            embeddings.delete_feature_embedding(id, get_feat_tree_dir())
         return json.dumps(result)
     finally:
         db.close()
@@ -497,14 +465,14 @@ def delete_feature(id: str, s: int | None = None) -> str:
 # ==================== WORKFLOWS ====================
 
 @mcp.tool()
-def search_workflows(query: str, s: int | None = None) -> str:
+def search_workflows(query: str) -> str:
     """Find user journeys. One workflow often has all context needed for a task.
 
     When: START HERE for broad context. Workflows → Features → Code.
     Returns: id, name, status, depends_on_count."""
-    db = get_db(s)
+    db = get_db()
     try:
-        db_path = get_feat_tree_dir(s)
+        db_path = get_feat_tree_dir()
 
         # Semantic search first - wrapped in try/except for robustness
         try:
@@ -552,13 +520,12 @@ def add_workflow(
     being_modified: str = "none",
     important_message: str | None = None,
     steps: list[str] | None = None,
-    s: int | None = None
 ) -> str:
     """Create a user journey. Workflows compose features into experiences.
 
     When: During brainstorming to document user flows.
     Fields: description (YC partner), purpose (technical), steps (walkthrough), depends_on (feature IDs)."""
-    db = get_db(s)
+    db = get_db()
     try:
         # Validate depends_on references
         warnings = []
@@ -574,10 +541,10 @@ def add_workflow(
             confidence=confidence, being_modified=being_modified,
             important_message=important_message, steps=steps
         )
-        regenerate_markdown(s)
+        regenerate_markdown()
 
         # Queue for background embedding (non-blocking, persistent)
-        _ensure_embed_worker(s)
+        _ensure_embed_worker()
         if embeddings.queue_embed_workflow(db, id):
             db.update_workflow(id, embedding_status=json.dumps({"status": "pending"}))
 
@@ -590,12 +557,12 @@ def add_workflow(
 
 
 @mcp.tool()
-def get_workflow(id: str, s: int | None = None) -> str:
+def get_workflow(id: str) -> str:
     """Atomic documentation for a user journey. Steps, purpose, which features are ready vs blocked.
 
     When: AFTER search to get full journey context.
     Returns: description, purpose, steps, linked_features with status."""
-    db = get_db(s)
+    db = get_db()
     try:
         w = db.get_workflow(id)
         if not w:
@@ -687,14 +654,13 @@ def update_workflow(
     being_modified: str | None = None,
     important_message: str | None = None,
     steps: list[str] | None = None,
-    s: int | None = None
 ) -> str:
     """Update a workflow. Updates OVERRIDE, not append.
 
     When: Refining flows, updating dependencies.
     To add to depends_on: get_workflow first, then update with full list.
     Call with just id (no other params) to retry failed embedding."""
-    db = get_db(s)
+    db = get_db()
     try:
         fields = {}
         if status is not None:
@@ -720,19 +686,19 @@ def update_workflow(
         if not fields:
             workflow = db.get_workflow(id)
             if workflow:
-                _ensure_embed_worker(s)
+                _ensure_embed_worker()
                 if embeddings.queue_embed_workflow(db, id):
                     db.update_workflow(id, embedding_status=json.dumps({"status": "pending"}))
                     return '{"ok":true,"message":"embedding queued"}'
             return '{"ok":true}'
 
         updated = db.update_workflow(id, **fields)
-        regenerate_markdown(s)
+        regenerate_markdown()
 
         # Re-embed if searchable text changed
         text_fields = {"name", "description", "purpose", "depends_on", "steps"}
         if updated and fields.keys() & text_fields:
-            _ensure_embed_worker(s)
+            _ensure_embed_worker()
             if embeddings.queue_embed_workflow(db, id):
                 db.update_workflow(id, embedding_status=json.dumps({"status": "pending"}))
 
@@ -742,16 +708,16 @@ def update_workflow(
 
 
 @mcp.tool()
-def delete_workflow(id: str, s: int | None = None) -> str:
+def delete_workflow(id: str) -> str:
     """Remove a workflow. Planned → hard delete. Active → archived (recoverable).
 
     When: Flow no longer exists or is deprecated."""
-    db = get_db(s)
+    db = get_db()
     try:
         result = db.delete_workflow(id)
         if result.get("ok"):
-            regenerate_markdown(s)
-            embeddings.delete_workflow_embedding(id, get_feat_tree_dir(s))
+            regenerate_markdown()
+            embeddings.delete_workflow_embedding(id, get_feat_tree_dir())
         return json.dumps(result)
     finally:
         db.close()
