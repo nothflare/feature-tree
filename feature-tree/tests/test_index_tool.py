@@ -64,3 +64,14 @@ def test_a_large_batch_in_one_call(monkeypatch, tmp_path):
     db = mcp_server.get_db()
     assert db.count_entries()["features"] == 150
     db.close()
+
+
+def test_an_entry_that_fails_partway_leaves_nothing(monkeypatch, tmp_path):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    out = run(features=[
+        {"id": "A.half", "name": "Half", "add": {"name": ["not a list field"]}},
+        {"id": "A.whole", "name": "Whole"},
+    ])
+    assert out["created"] == ["A.whole"]
+    assert out["errors"][0]["id"] == "A.half"
+    assert "not found" in mcp_server.update_feature("A.half", name="x")

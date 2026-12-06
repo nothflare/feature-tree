@@ -448,25 +448,32 @@ class FeatureDB:
                         errors.append({"id": item_id, "error": f"unknown fields: {', '.join(sorted(unknown))}"})
                         continue
                     add, remove = entry.pop("add", None), entry.pop("remove", None)
+                    # Each entry gets a savepoint, so one that fails partway leaves nothing behind.
+                    self.conn.execute("SAVEPOINT entry")
                     try:
                         if get(item_id):
                             self._apply_list_edits(table, item_id, entry, add, remove)
                             if entry:
                                 write(item_id, entry, commit=False)
-                            updated.append(item_id)
-                            continue
-                        if not entry.get("name"):
+                            outcome = updated
+                        elif not entry.get("name"):
                             errors.append({"id": item_id, "error": "a new entry needs a name"})
-                            continue
-                        direct = {k: v for k, v in entry.items() if k in ADD_FIELDS[table]}
-                        rest = {k: v for k, v in entry.items() if k not in ADD_FIELDS[table]}
-                        insert(id=item_id, commit=False, **direct)
-                        if add or remove:
-                            self._apply_list_edits(table, item_id, rest, add, remove)
-                        if rest:
-                            write(item_id, rest, commit=False)
-                        created.append(item_id)
+                            outcome = None
+                        else:
+                            direct = {k: v for k, v in entry.items() if k in ADD_FIELDS[table]}
+                            rest = {k: v for k, v in entry.items() if k not in ADD_FIELDS[table]}
+                            insert(id=item_id, commit=False, **direct)
+                            if add or remove:
+                                self._apply_list_edits(table, item_id, rest, add, remove)
+                            if rest:
+                                write(item_id, rest, commit=False)
+                            outcome = created
+                        self.conn.execute("RELEASE entry")
+                        if outcome is not None:
+                            outcome.append(item_id)
                     except (ValueError, sqlite3.Error) as e:
+                        self.conn.execute("ROLLBACK TO entry")
+                        self.conn.execute("RELEASE entry")
                         errors.append({"id": item_id, "error": str(e)})
             self.conn.commit()
         except Exception:
