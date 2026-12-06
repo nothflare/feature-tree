@@ -40,6 +40,17 @@ def test_text_cannot_break_out_of_the_page(monkeypatch, tmp_path):
     assert embedded_data(html)["features"][0]["name"] == "</script><script>alert(1)</script>"
 
 
+def test_page_is_one_self_contained_file(monkeypatch, tmp_path):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    mcp_server.add_feature(id="AUTH.login", name="Login")
+    html = (tmp_path / ".feat-tree" / "map.html").read_text()
+    assert "__DATA__" not in html and "__TITLE__" not in html
+    assert "<script src" not in html and "<link" not in html and "@import" not in html
+    assert not re.search(r"""(src|href)=["']https?:""", html)
+    for part in ('id="nav"', 'id="sheet"', 'id="reader"', 'id="q"'):
+        assert part in html
+
+
 def test_stale_entries_are_marked_in_the_data(monkeypatch, tmp_path):
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
     mcp_server.add_feature(id="AUTH.login", name="Login", files=["src/gone.ts"])

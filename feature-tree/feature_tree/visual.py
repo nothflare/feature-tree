@@ -1,8 +1,10 @@
 # feature_tree/visual.py
 """The visual map: one self-contained HTML file showing the feature tree.
 
-Journeys are drawn as transit lines and features as their stations, so the owner
-can see at a glance what is built, what is planned and what may be stale.
+Every feature is a dot on one sheet, grouped by the first part of its ID, so the
+whole project fits on one screen; a reader beside it shows any entry, journey or
+lane, and selecting one marks on the sheet what it uses, what uses it, a
+journey's route, a lane's changes or the stale entries.
 """
 from __future__ import annotations
 
@@ -143,268 +145,291 @@ TEMPLATE = r"""<!doctype html>
 <title>__TITLE__ feature tree</title>
 <style>
 :root {
-  --paper: #F3F5F8;
-  --surface: #FFFFFF;
-  --ink: #14213D;
-  --ink-2: #4A5873;
-  --hair: #D5DBE5;
-  --built: #1F7A4D;
-  --stale: #C77D00;
-  --archived: #A3ACB9;
-  --focus: #0B6FBF;
-  --font: "Avenir Next", "Avenir", "Segoe UI", system-ui, sans-serif;
-  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light dark;
+  --side: #EFEFEC;
+  --ground: #F8F8F6;
+  --card: #FFFFFF;
+  --ink: rgba(0, 0, 0, 0.86);
+  --ink-2: rgba(0, 0, 0, 0.54);
+  --ink-3: rgba(0, 0, 0, 0.32);
+  --hair: rgba(0, 0, 0, 0.08);
+  --fill: rgba(0, 0, 0, 0.05);
+  --fill-2: rgba(0, 0, 0, 0.08);
+  --dot: #505157;
+  --tag: #1D1D1F;
+  --tag-ink: #FFFFFF;
+  --blue: #0A72E8;
+  --purple: #9A4FD6;
+  --orange: #E07800;
+  --orange-ink: #B35F00;
+  --green: #1F9D55;
+  --red: #E0352B;
+  --grain-opacity: 0.045;
+  --font: system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-* { box-sizing: border-box; }
-html, body { margin: 0; }
-body {
-  background: var(--paper);
-  color: var(--ink);
-  font: 15px/1.5 var(--font);
-  -webkit-font-smoothing: antialiased;
-}
-button { font: inherit; color: inherit; }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-
-.page { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 100vh; }
-.main { padding: 40px 48px 64px; min-width: 0; }
-
-header h1 {
-  margin: 0;
-  font-size: 44px;
-  line-height: 1.05;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-header .summary { margin: 10px 0 0; font-size: 17px; color: var(--ink-2); max-width: 70ch; }
-header .summary strong { color: var(--stale); font-weight: 600; }
-
-.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 28px 0 32px; }
-.switch { display: inline-flex; border: 1px solid var(--hair); border-radius: 999px; padding: 3px; background: var(--surface); }
-.switch button {
-  border: 0; background: none; padding: 6px 16px; border-radius: 999px; cursor: pointer;
-  font-weight: 600; color: var(--ink-2);
-}
-.switch button[aria-pressed="true"] { background: var(--ink); color: #fff; }
-.search {
-  flex: 1 1 220px; max-width: 320px; border: 1px solid var(--hair); border-radius: 999px;
-  padding: 8px 16px; font: inherit; background: var(--surface); color: var(--ink);
-}
-.toggle { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); cursor: pointer; }
-
-/* Stations: the glyph shows the state */
-.glyph {
-  flex: none; display: inline-block; width: 14px; height: 14px; border-radius: 50%;
-  border: 3px solid var(--line, var(--ink-2)); background: var(--surface); position: relative;
-}
-.glyph.active { background: var(--built); border-color: var(--built); }
-.glyph.archived { border-color: var(--archived); background: var(--surface); }
-.glyph.archived::after {
-  content: ""; position: absolute; left: -3px; right: -3px; top: 50%; height: 2px;
-  background: var(--archived); transform: rotate(-45deg);
-}
-.glyph.interchange { width: 22px; border-radius: 7px; }
-.glyph.stale { box-shadow: 0 0 0 3px var(--paper), 0 0 0 5px var(--stale); }
-.glyph.unfinished { border-style: dashed; }
-.glyph.changing::before {
-  content: ""; position: absolute; top: -6px; right: -6px; width: 8px; height: 8px; border-radius: 50%;
-  background: var(--ink); border: 2px solid var(--paper);
-}
-
-/* Lanes */
-.lanes-note { color: var(--ink-2); margin: 0 0 20px; max-width: 70ch; }
-.clash-note { border-left: 4px solid var(--stale); background: #FFF6E5; padding: 10px 14px; margin: 0 0 28px; max-width: 80ch; }
-.clash-note button { border: 0; background: none; padding: 0; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-.track-row { margin: 0 0 32px; padding: 0 0 20px; border-bottom: 1px solid var(--hair); }
-.track-row h2, .lane h2, .parked h2 { margin: 0; font-size: 19px; font-weight: 700; }
-.track-row p, .lane p { margin: 4px 0 0; color: var(--ink-2); }
-.lanes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 36px 40px; margin-bottom: 40px; }
-.lane .subject { color: var(--ink); font-style: italic; margin: 8px 0 12px; }
-.lane ul, .track-row ul, .parked ul { list-style: none; margin: 10px 0 0; padding: 0; border-top: 1px solid var(--hair); }
-.chip.clash { box-shadow: inset 4px 0 0 var(--stale); padding-left: 12px; }
-details summary { cursor: pointer; color: var(--ink-2); margin-top: 8px; }
-.parked { margin: 0 0 24px; }
-.parked > p { color: var(--ink-2); margin: 4px 0 8px; }
-.lanes-view .glyph.changing::before { display: none; }
-
-/* Journeys as lines */
-.journey { margin: 0 0 40px; }
-.journey-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
-.journey-name {
-  border: 0; background: none; padding: 0; cursor: pointer; text-align: left;
-  font-size: 19px; font-weight: 700;
-}
-.journey-name::before {
-  content: ""; display: inline-block; width: 28px; height: 6px; border-radius: 3px;
-  background: var(--line); margin-right: 10px; vertical-align: middle;
-}
-.readiness { color: var(--ink-2); }
-.readiness.ready { color: var(--built); font-weight: 600; }
-.track { display: flex; overflow-x: auto; padding: 18px 4px 6px; }
-.stop {
-  position: relative; flex: 0 0 132px; display: flex; flex-direction: column; align-items: center;
-  gap: 10px; border: 0; background: none; padding: 0 6px; cursor: pointer; text-align: center;
-}
-.stop::before {
-  content: ""; position: absolute; top: 5px; left: -50%; width: 100%; height: 6px;
-  background: var(--line); z-index: 0;
-}
-.stop:first-child::before { display: none; }
-.stop.planned::before {
-  background: repeating-linear-gradient(90deg, var(--line) 0 10px, transparent 10px 16px);
-}
-.stop .glyph { z-index: 1; width: 16px; height: 16px; }
-.stop .glyph.interchange { width: 26px; }
-.stop .label { font-size: 13px; font-weight: 600; line-height: 1.3; }
-.stop .id { font-size: 12px; color: var(--ink-2); }
-.missing-stop .label { color: var(--ink-2); font-style: italic; }
-
-/* Features grouped */
-.groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 36px 40px; }
-.group h2 { margin: 0; font-size: 18px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
-.group h2 .swatch { width: 22px; height: 6px; border-radius: 3px; background: var(--line); }
-.group .about { margin: 4px 0 0; color: var(--ink-2); font-size: 14px; }
-.group .count { margin: 2px 0 12px; color: var(--ink-2); font-size: 13px; }
-.group ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--hair); }
-.chip {
-  display: flex; align-items: center; gap: 12px; width: 100%; border: 0; border-bottom: 1px solid var(--hair);
-  background: none; padding: 9px 4px; cursor: pointer; text-align: left;
-}
-.chip .text { display: flex; flex-direction: column; min-width: 0; }
-.chip .label { font-weight: 600; line-height: 1.3; }
-.chip .id { font-size: 12px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chip:hover .label, .stop:hover .label { text-decoration: underline; text-underline-offset: 3px; }
-
-/* Relations on hover */
-.relating .chip, .relating .stop { opacity: 0.28; }
-.relating .is-focus, .relating .is-uses, .relating .is-used-by { opacity: 1; }
-.is-uses .label::after { content: " is used"; font-weight: 400; color: var(--ink-2); font-size: 12px; }
-.is-used-by .label::after { content: " uses it"; font-weight: 400; color: var(--ink-2); font-size: 12px; }
-.dim { opacity: 0.25; }
-.hidden { display: none !important; }
-
-.empty { max-width: 60ch; font-size: 17px; color: var(--ink-2); }
-.unplaced { margin-top: 48px; }
-
-/* Detail panel */
-.panel {
-  width: 440px; background: var(--surface); border-left: 1px solid var(--hair);
-  padding: 36px 32px 48px; position: sticky; top: 0; height: 100vh; overflow-y: auto;
-}
-.panel[hidden] { display: none; }
-.panel .close {
-  float: right; border: 1px solid var(--hair); background: var(--surface); border-radius: 999px;
-  padding: 4px 14px; cursor: pointer; color: var(--ink-2);
-}
-.panel h2 { margin: 0 0 2px; font-size: 26px; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; }
-.panel .pid { color: var(--ink-2); margin: 0 0 14px; }
-.panel .state { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; font-weight: 600; }
-.panel h3 { margin: 22px 0 6px; font-size: 14px; font-weight: 700; color: var(--ink-2); }
-.panel p { margin: 0 0 10px; max-width: 62ch; }
-.panel .warn {
-  border-left: 4px solid var(--stale); background: #FFF6E5; padding: 10px 14px; margin: 0 0 16px;
-}
-.panel .message { border-left: 4px solid var(--ink); background: var(--paper); padding: 10px 14px; margin: 0 0 16px; }
-.panel ul.code { list-style: none; margin: 0; padding: 0; font: 12.5px/1.6 var(--mono); }
-.panel ul.code li { overflow-wrap: anywhere; }
-.panel ul.code .where { color: var(--ink-2); }
-.panel ol { margin: 0; padding-left: 22px; }
-.panel .linked { margin: 0 0 14px; }
-.panel .linked a { color: var(--ink); text-underline-offset: 3px; }
-.panel .linked .kind { color: var(--ink-2); }
-.panel .linked img {
-  display: block; max-width: 100%; max-height: 260px; margin: 6px 0 4px;
-  border: 1px solid var(--hair); border-radius: 6px; background: var(--paper);
-}
-.panel .links { display: flex; flex-direction: column; }
-.panel .links .chip { padding: 7px 2px; }
-
-footer.legend {
-  display: flex; flex-wrap: wrap; gap: 10px 26px; margin-top: 56px; padding-top: 18px;
-  border-top: 1px solid var(--hair); color: var(--ink-2); font-size: 13px;
-}
-footer.legend span { display: inline-flex; align-items: center; gap: 8px; }
-footer.legend .line-sample { width: 34px; height: 6px; border-radius: 3px; background: var(--ink-2); }
-footer.legend .line-sample.planned {
-  background: repeating-linear-gradient(90deg, var(--ink-2) 0 8px, transparent 8px 13px);
-}
-
-@media (max-width: 900px) {
-  .page { grid-template-columns: 1fr; }
-  .main { padding: 28px 20px 48px; }
-  header h1 { font-size: 34px; }
-  .panel {
-    position: fixed; left: 0; right: 0; bottom: 0; top: auto; width: auto; height: auto; max-height: 72vh;
-    border-left: 0; border-top: 1px solid var(--hair); box-shadow: 0 -8px 24px rgba(20, 33, 61, 0.12);
-    padding: 24px 20px 32px;
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    --side: #252527; --ground: #1C1C1E; --card: #2A2A2D;
+    --ink: rgba(255, 255, 255, 0.88); --ink-2: rgba(255, 255, 255, 0.56); --ink-3: rgba(255, 255, 255, 0.30);
+    --hair: rgba(255, 255, 255, 0.09); --fill: rgba(255, 255, 255, 0.06); --fill-2: rgba(255, 255, 255, 0.10);
+    --dot: #C9C9CF; --tag: #F2F2F4; --tag-ink: #1C1C1E;
+    --blue: #3D9BFF; --purple: #C08AF5; --orange: #FF9A2E; --orange-ink: #FFA94D; --green: #38C172; --red: #FF5A4F;
+    --grain-opacity: 0.06;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .panel:not([hidden]) { animation: panel-in 160ms ease-out; }
-  @keyframes panel-in { from { transform: translateX(12px); opacity: 0.6; } }
+:root.dark {
+  --side: #252527; --ground: #1C1C1E; --card: #2A2A2D;
+  --ink: rgba(255, 255, 255, 0.88); --ink-2: rgba(255, 255, 255, 0.56); --ink-3: rgba(255, 255, 255, 0.30);
+  --hair: rgba(255, 255, 255, 0.09); --fill: rgba(255, 255, 255, 0.06); --fill-2: rgba(255, 255, 255, 0.10);
+  --dot: #C9C9CF; --tag: #F2F2F4; --tag-ink: #1C1C1E;
+  --blue: #3D9BFF; --purple: #C08AF5; --orange: #FF9A2E; --orange-ink: #FFA94D; --green: #38C172; --red: #FF5A4F;
+  --grain-opacity: 0.06;
 }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font: 13px/1.45 var(--font); color: var(--ink); background: var(--ground);
+  -webkit-font-smoothing: antialiased; overflow: hidden;
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; border-radius: 4px; }
+.app { display: grid; grid-template-columns: 268px minmax(0, 1fr) 392px; height: 100vh; }
+
+/* Sidebar */
+.side { background: var(--side); border-right: 1px solid var(--hair); display: flex; flex-direction: column; min-height: 0; }
+.side header { padding: 22px 20px 14px; }
+.side h1 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side header p { margin: 2px 0 0; font-size: 11px; color: var(--ink-3); }
+.search { margin: 0 14px 10px; position: relative; }
+.search input {
+  width: 100%; height: 28px; border-radius: 7px; border: 0; background: var(--fill-2);
+  padding: 0 28px 0 28px; font: inherit; color: var(--ink); outline: none;
+}
+.search input:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 35%, transparent); background: var(--card); }
+.search input::placeholder { color: var(--ink-3); }
+.search svg { position: absolute; left: 9px; top: 8px; width: 12px; height: 12px; stroke: var(--ink-3); fill: none; stroke-width: 1.6; }
+.search kbd {
+  position: absolute; right: 7px; top: 6px; font: 10.5px/16px var(--font); color: var(--ink-3);
+  border: 1px solid var(--hair); border-radius: 4px; padding: 0 5px;
+}
+.search input:focus ~ kbd, .search input:not(:placeholder-shown) ~ kbd { display: none; }
+.nav { overflow-y: auto; padding: 0 10px 24px; flex: 1; min-height: 0; }
+.nav h2 {
+  margin: 18px 10px 4px; font-size: 11px; font-weight: 600; color: var(--ink-3);
+  display: flex; justify-content: space-between;
+}
+.row {
+  display: flex; align-items: center; gap: 9px; width: 100%; min-height: 26px; padding: 3px 10px;
+  border-radius: 6px; color: var(--ink);
+}
+.row:hover { background: var(--fill); }
+.row.on { background: var(--fill-2); }
+.row .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .n { font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; flex: none; }
+.row .n.red { color: var(--red); }
+.row.two { align-items: flex-start; padding-top: 5px; padding-bottom: 5px; }
+.row.two .sym { margin-top: 5px; }
+.row .sub { display: block; font-size: 11px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.quiet { color: var(--ink-2); }
+.nav .note { margin: 4px 10px 0; font-size: 11px; color: var(--ink-3); }
+.sym { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--dot); }
+.sym.ring { background: none; border: 1.5px solid var(--dot); }
+.sym.orange { background: var(--orange); }
+.sym.green { background: var(--green); }
+.sym.grey { background: var(--ink-3); }
+.sym.line { width: 12px; height: 3px; border-radius: 2px; background: var(--blue); opacity: 0.8; }
+.sym.line.planned { background: repeating-linear-gradient(90deg, var(--blue) 0 3px, transparent 3px 5px); }
+.sym.all { background: none; width: 9px; height: 9px; border-radius: 2px;
+  background-image: radial-gradient(circle, var(--dot) 1.3px, transparent 1.6px); background-size: 4.5px 4.5px; }
+.results .row { min-height: 0; padding: 5px 10px; align-items: flex-start; }
+.results .row .sym { margin-top: 5px; }
+.results .row.active { background: var(--blue); color: #fff; }
+.results .row.active .sub, .results .row.active .sym { color: rgba(255,255,255,0.8); }
+.results .row.active .sym { background: #fff; }
+.results .row.active .sym.ring { background: none; border-color: #fff; }
+.results mark { background: none; color: inherit; font-weight: 600; }
+.results .none { padding: 8px 10px; color: var(--ink-2); }
+
+/* Field */
+.app { position: relative; }
+.side, .reader { position: relative; z-index: 1; }
+.field { position: relative; overflow: auto; min-width: 0; }
+.app::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: var(--grain-opacity); z-index: 0;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1.4 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+.sheet { position: relative; z-index: 2; padding: 30px 36px 48px; column-gap: 30px; }
+.cat { break-inside: avoid; padding: 0 0 22px; }
+.cat h3 { margin: 0 0 7px; font-size: 12px; font-weight: 600; line-height: 16px; }
+.cat h3 button { display: inline-flex; gap: 6px; align-items: baseline; color: var(--ink); max-width: 100%; }
+.cat h3 button .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat h3 button:hover .t { text-decoration: underline; text-decoration-color: var(--ink-3); text-underline-offset: 2px; }
+.cat h3 .n { font-weight: 400; color: var(--ink-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+.dots { display: flex; flex-wrap: wrap; margin-left: -3px; }
+.d { width: 14px; height: 14px; position: relative; flex: none; }
+.d::after {
+  content: ""; position: absolute; left: 3px; top: 3px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--dot);
+}
+.d.planned::after { background: none; box-shadow: inset 0 0 0 1.5px var(--dot); }
+.d.archived { display: none; }
+.show-archived .d.archived { display: block; }
+.d.archived::after { background: none; box-shadow: inset 0 0 0 1px var(--ink-3); }
+.d:hover::after { transform: scale(1.35); }
+
+.named .dots { display: block; margin: 0; }
+.named .d { width: 100%; height: auto; display: flex; align-items: flex-start; gap: 9px; padding: 4px 0; }
+.named .d::after { position: static; flex: none; margin-top: 5px; order: -1; }
+.named .d .t b { font-weight: 400; display: block; }
+.named .d .t small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 11.5px; line-height: 16px; color: var(--ink-2); margin-top: 1px; }
+.named .d { padding: 5px 0 7px; }
+.named .d .t { font-size: 13px; line-height: 18px; color: var(--ink); }
+.named .d:hover .t b { text-decoration: underline; text-decoration-color: var(--ink-3); text-underline-offset: 2px; }
+.named .d:hover::after { transform: none; }
+.named .cat { padding-bottom: 26px; }
+.named .cat h3 { margin-bottom: 4px; color: var(--ink-2); }
+
+.ready .d::after { transition: opacity 220ms ease, background-color 220ms ease, box-shadow 220ms ease, transform 160ms var(--ease); }
+.ready .d .t { transition: opacity 220ms ease; }
+.mode .d:not(.on)::after { opacity: 0.16; }
+.mode .d:not(.on) .t { opacity: 0.35; }
+.mode .cat h3 { transition: opacity 220ms ease; }
+.mode .cat:not(.hit) h3 { opacity: 0.4; }
+.d.on.self::after { background: var(--blue); box-shadow: none; }
+.d.on.uses::after { background: var(--blue); box-shadow: none; }
+.d.on.usedby::after { background: var(--purple); box-shadow: none; }
+.d.on.planned.uses::after, .d.on.planned.usedby::after { background: none; }
+.d.on.planned.uses::after { box-shadow: inset 0 0 0 1.5px var(--blue); }
+.d.on.planned.usedby::after { box-shadow: inset 0 0 0 1.5px var(--purple); }
+.d.on.stop::after { background: var(--blue); }
+.d.on.stop.planned::after { background: var(--card); box-shadow: inset 0 0 0 2px var(--blue); }
+.d.on.stale::after { background: var(--orange); box-shadow: none; }
+.d.on.lane::after { background: var(--green); }
+.d.on.lane.planned::after { background: none; box-shadow: inset 0 0 0 1.5px var(--green); }
+.d.on.clash::after { background: var(--red); box-shadow: none; }
+.d.on.found::after { background: var(--ink); }
+.d.on.found.planned::after { background: none; box-shadow: inset 0 0 0 1.5px var(--ink); }
+
+.overlay { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; z-index: 1; }
+.overlay path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.overlay .rel { stroke-width: 1; opacity: 0.5; }
+.overlay .rel.uses { stroke: var(--blue); }
+.overlay .rel.usedby { stroke: var(--purple); }
+.overlay .route { stroke: var(--blue); stroke-width: 1.6; opacity: 0.75; }
+.selring {
+  position: absolute; left: 0; top: 0; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--blue); pointer-events: none; z-index: 3; opacity: 0;
+}
+.ready .selring { transition: transform 380ms var(--ease), opacity 200ms ease; }
+.selring.show { opacity: 1; }
+.tag {
+  position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; white-space: nowrap;
+  background: var(--tag); color: var(--tag-ink); font-size: 11.5px; line-height: 16px; font-weight: 500;
+  padding: 3px 8px; border-radius: 6px; transform: translate(-50%, calc(-100% - 10px)); opacity: 0;
+  max-width: 320px; overflow: hidden; text-overflow: ellipsis;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+}
+.tag.show { opacity: 1; transition: opacity 120ms ease; }
+.tag .k { opacity: 0.6; font-weight: 400; margin-left: 6px; }
+
+/* Reader */
+.reader { background: var(--card); border-left: 1px solid var(--hair); overflow-y: auto; min-height: 0; }
+.page { padding: 22px 28px 48px; }
+.ready .page.enter { animation: enter 240ms var(--ease); }
+.ready .page.enter.back { animation-name: enter-back; }
+.ready .page.peek { animation: none; }
+@keyframes enter { from { opacity: 0; transform: translateX(10px); } }
+@keyframes enter-back { from { opacity: 0; transform: translateX(-10px); } }
+.bar { display: flex; align-items: center; justify-content: space-between; min-height: 22px; margin: 0 0 12px; gap: 8px; }
+.bar button { color: var(--ink-2); font-size: 12px; display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px 2px 2px; border-radius: 5px; max-width: 260px; }
+.bar button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar button:hover { background: var(--fill); color: var(--ink); }
+.bar .x { padding: 2px 6px; font-size: 15px; line-height: 1; }
+.eyebrow { margin: 0; font-size: 11px; color: var(--ink-3); display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.eyebrow code { font: 11px var(--mono); color: var(--ink-3); }
+.page h2 { margin: 4px 0 8px; font-size: 20px; line-height: 1.25; font-weight: 600; letter-spacing: -0.012em; }
+.state { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; padding: 2px 8px 2px 7px; border-radius: 999px; background: var(--fill); color: var(--ink-2); }
+.pill.orange { color: var(--orange-ink); background: color-mix(in srgb, var(--orange) 12%, transparent); }
+.pill.green { color: var(--green); background: color-mix(in srgb, var(--green) 12%, transparent); }
+.pill.red { color: var(--red); background: color-mix(in srgb, var(--red) 11%, transparent); }
+.pill .sym { width: 7px; height: 7px; }
+.lede { margin: 0 0 14px; font-size: 13.5px; line-height: 1.55; }
+.quiet { color: var(--ink-2); }
+.callout { margin: 0 0 14px; padding: 8px 12px; border-radius: 8px; font-size: 12px; line-height: 1.5; background: var(--fill); }
+.callout.orange { background: color-mix(in srgb, var(--orange) 10%, transparent); color: var(--orange-ink); }
+.page h4 {
+  margin: 22px 0 6px; font-size: 11px; font-weight: 600; color: var(--ink-3);
+  display: flex; align-items: center; gap: 7px;
+}
+.page h4 .k { width: 10px; height: 2px; border-radius: 1px; }
+.page h4 .k.uses { background: var(--blue); }
+.page h4 .k.usedby { background: var(--purple); }
+.notes { font-size: 12px; line-height: 1.55; color: var(--ink-2); margin: 0; white-space: pre-line; }
+.notes.clamp { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+.more { color: var(--blue); font-size: 12px; margin-top: 4px; }
+.list { margin: 0 -8px; }
+.item { display: flex; align-items: flex-start; gap: 9px; width: 100%; padding: 4px 8px; border-radius: 6px; }
+.item:hover { background: var(--fill); }
+.item .sym { margin-top: 5px; }
+.item .t { flex: 1; min-width: 0; }
+.item .t b { font-weight: 400; display: block; }
+.item .t small { display: block; font-size: 11px; color: var(--ink-3); }
+.item .t small.orange { color: var(--orange-ink); }
+.item .num { flex: none; width: 16px; font-size: 11px; color: var(--ink-3); text-align: right; margin-top: 1px; font-variant-numeric: tabular-nums; }
+.subhead { margin: 12px 0 2px; font-size: 11px; color: var(--ink-2); font-weight: 500; }
+.code { margin: 0; padding: 0; list-style: none; font: 11.5px/1.6 var(--mono); color: var(--ink-2); }
+.code li { overflow-wrap: anywhere; }
+.code .w { color: var(--ink-3); }
+ol.steps { margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.55; color: var(--ink-2); }
+ol.steps li { margin: 0 0 4px; padding-left: 2px; }
+.links a { color: var(--blue); text-decoration: none; }
+.links a:hover { text-decoration: underline; }
+.links p { margin: 0 0 10px; font-size: 12px; }
+.links .k { color: var(--ink-3); display: block; font-size: 11px; }
+.links img { display: block; max-width: 100%; max-height: 220px; margin: 4px 0; border-radius: 8px; border: 1px solid var(--hair); }
+.big { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; margin: 2px 0 6px; line-height: 1.15; }
+.facts { margin: 18px -8px 0; }
+.legend { display: flex; gap: 18px; margin-top: 26px; font-size: 11.5px; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.hint { margin-top: 10px; font-size: 11.5px; color: var(--ink-3); line-height: 1.5; }
+.empty-note { color: var(--ink-2); font-size: 13px; line-height: 1.55; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ready .selring, .ready .d::after { transition: none !important; }
+  .ready .page.enter { animation: none !important; }
+}
+@media (max-width: 1100px) { .app { grid-template-columns: 220px minmax(0, 1fr) 340px; } }
 </style>
 </head>
 <body>
-<div class="page">
-  <div class="main">
-    <header>
-      <h1 id="title"></h1>
-      <p class="summary" id="summary"></p>
-    </header>
-    <div class="controls">
-      <div class="switch" role="group" aria-label="View">
-        <button type="button" data-view="journeys">Journeys</button>
-        <button type="button" data-view="features">Features</button>
-        <button type="button" data-view="lanes" id="lanes-button">Lanes</button>
-      </div>
-      <div class="switch" role="group" aria-label="Group features" id="grouping">
-        <button type="button" data-group="category">By category</button>
-        <button type="button" data-group="journey">By journey</button>
-      </div>
-      <input class="search" id="search" type="search" placeholder="Find a feature" aria-label="Find a feature">
-      <label class="toggle"><input type="checkbox" id="archived"> Show archived</label>
+<div class="app" id="app">
+  <aside class="side">
+    <header><h1 id="title"></h1><p id="updated"></p></header>
+    <div class="search">
+      <svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="5" cy="5" r="3.9"/><path d="M8 8l3 3"/></svg>
+      <input id="q" type="search" placeholder="Find an entry" aria-label="Find an entry" autocomplete="off" spellcheck="false">
+      <kbd>/</kbd>
     </div>
-    <div id="view"></div>
-    <footer class="legend" aria-label="Legend">
-      <span><i class="glyph active"></i>Built</span>
-      <span><i class="glyph"></i>Planned</span>
-      <span><i class="glyph active stale"></i>May be stale</span>
-      <span><i class="glyph unfinished"></i>Unfinished work</span>
-      <span><i class="glyph archived"></i>Archived</span>
-      <span><i class="glyph active interchange"></i>On several journeys</span>
-      <span><i class="glyph active changing"></i>Being changed in a lane</span>
-      <span><i class="line-sample planned"></i>Not built yet</span>
-      <span id="generated"></span>
-    </footer>
-  </div>
-  <aside class="panel" id="panel" hidden aria-live="polite"></aside>
+    <div class="nav" id="nav"></div>
+  </aside>
+  <main class="field" id="field">
+    <div class="sheet" id="sheet"></div>
+    <svg class="overlay" id="overlay"></svg>
+    <div class="selring" id="ring"></div>
+    <div class="tag" id="tag"></div>
+  </main>
+  <aside class="reader" id="reader" aria-live="polite"></aside>
 </div>
 <script type="application/json" id="data">__DATA__</script>
 <script>
 (function () {
   const D = JSON.parse(document.getElementById("data").textContent);
-  const LINE_COLORS = ["#0B6FBF", "#D1343F", "#1B998B", "#7B4FB4", "#D99A00", "#2E4A7D", "#C2477F", "#5B8C2A"];
-  const byId = new Map(D.features.map(f => [f.id, f]));
-  const journeyById = new Map(D.journeys.map(j => [j.id, j]));
-  const colorOf = new Map(D.journeys.map((j, i) => [j.id, LINE_COLORS[i % LINE_COLORS.length]]));
-
-  const state = Object.assign(
-    { view: D.journeys.some(j => j.status !== "archived") ? "journeys" : "features",
-      group: "category", q: "", archived: false, sel: "" },
-    Object.fromEntries(new URLSearchParams(location.hash.slice(1))));
-  state.archived = state.archived === true || state.archived === "1";
-
+  const $ = id => document.getElementById(id);
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
-  const visible = f => state.archived || f.status !== "archived";
-  const lanes = D.lanes || [];
-  const clashes = D.clashes || {};
-  const changingIn = new Map();
-  for (const l of lanes) if (l.state === "in progress") for (const id of l.features) {
-    if (!changingIn.has(id)) changingIn.set(id, []);
-    changingIn.get(id).push(l);
-  }
+  const plural = (n, w, ws) => `${n} ${n === 1 ? w : (ws || w + "s")}`;
   const ago = t => {
     if (!t) return "no activity";
     const s = Date.now() / 1000 - t;
@@ -414,281 +439,615 @@ footer.legend .line-sample.planned {
     return `${Math.floor(s / 86400)} days ago`;
   };
 
-  function saveState() {
-    const p = new URLSearchParams({ view: state.view, group: state.group });
-    if (state.q) p.set("q", state.q);
-    if (state.archived) p.set("archived", "1");
-    if (state.sel) p.set("sel", state.sel);
-    history.replaceState(null, "", "#" + p.toString());
+  const features = D.features;
+  const byId = new Map(features.map(f => [f.id, f]));
+  const journeys = D.journeys.slice().sort((a, b) => a.name.localeCompare(b.name));
+  const jById = new Map(journeys.map(j => [j.id, j]));
+  const lanes = D.lanes || [];
+  const clashes = D.clashes || {};
+  const laneBy = new Map(lanes.map(l => [l.branch, l]));
+  const live = features.filter(f => f.status !== "archived");
+  const changingIn = new Map();
+  for (const l of lanes) if (l.state === "in progress") for (const id of l.features) {
+    if (!changingIn.has(id)) changingIn.set(id, []);
+    changingIn.get(id).push(l.branch);
   }
 
-  function glyphClass(f) {
-    const c = ["glyph", f.status];
-    if (f.stale && f.stale.length) c.push("stale");
-    if (f.unfinished) c.push("unfinished");
-    if (f.journeys && f.journeys.length > 1) c.push("interchange");
-    if (changingIn.has(f.id)) c.push("changing");
-    return c.join(" ");
+  const humanize = k => k.charAt(0) + k.slice(1).toLowerCase().replace(/_/g, " ");
+  const cats = new Map();
+  for (const f of features) {
+    const key = f.id.split(".")[0];
+    if (!cats.has(key)) cats.set(key, { key, root: null, feats: [] });
+    if (f.id === key) cats.get(key).root = f; else cats.get(key).feats.push(f);
+  }
+  const rank = f => f.status === "active" ? 0 : f.status === "planned" ? 1 : 2;
+  for (const c of cats.values()) {
+    c.title = c.root ? c.root.name : humanize(c.key);
+    if (!c.feats.length && c.root) { c.feats.push(c.root); c.single = true; }
+    c.feats.sort((a, b) => rank(a) - rank(b));
+  }
+  const catList = [...cats.values()].sort((a, b) => a.title.localeCompare(b.title));
+  const catOf = id => cats.get(String(id).split(".")[0]);
+  const isCategoryRoot = id => { const c = catOf(id); return c && c.root && c.root.id === id && !c.single; };
+  const entries = live.filter(f => !isCategoryRoot(f.id));
+  const named = entries.length <= 60;
+
+  const counts = {
+    planned: entries.filter(f => f.status === "planned").length,
+    stale: entries.filter(f => f.stale.length).length,
+    archived: features.length - live.length,
+  };
+  const plannedIn = j => j.features.filter(id => byId.get(id) && byId.get(id).status === "planned").length;
+  const laneClashes = l => l.features.filter(id => clashes[id] && clashes[id].includes(l.branch));
+
+  /* State: sel is an entry, focus is a way of looking at the whole field. */
+  const S = { sel: "", focus: "", q: "", peek: "" };
+  const hash = new URLSearchParams(location.hash.slice(1));
+  for (const k of ["sel", "focus", "q", "peek"]) if (hash.get(k)) S[k] = hash.get(k);
+  if (hash.get("theme")) document.documentElement.classList.add(hash.get("theme"));
+  let trail = [];
+  let hover = "";
+  let active = 0;
+  let lastPage = "";
+
+  function save() {
+    const p = new URLSearchParams();
+    if (S.sel) p.set("sel", S.sel);
+    if (S.focus) p.set("focus", S.focus);
+    if (S.q) p.set("q", S.q);
+    if (hash.get("theme")) p.set("theme", hash.get("theme"));
+    history.replaceState(null, "", p.toString() ? "#" + p.toString() : location.pathname);
   }
 
-  function stateText(f) {
-    const base = { active: "Built and working", planned: "Planned, not built yet", archived: "Archived, no longer used" }[f.status] || f.status;
-    return f.unfinished ? `${base}. Unfinished work: ${f.unfinished}.` : base + ".";
+  /* Sidebar */
+  function symFor(f) {
+    return `<i class="sym${f.status === "planned" ? " ring" : ""}${f.status === "archived" ? " grey" : ""}"></i>`;
   }
-
-  function matches(f) {
-    if (!state.q) return true;
-    const q = state.q.toLowerCase();
-    return [f.id, f.name, f.description, f.notes, ...f.files, ...f.symbols.map(s => s.name)]
-      .some(v => String(v || "").toLowerCase().includes(q));
+  function navRow(focus, sym, text, n, extra = "") {
+    return `<button type="button" class="row${S.focus === focus && !S.q ? " on" : ""} ${extra}" data-focus="${esc(focus)}">${sym}<span class="t">${text}</span>${n}</button>`;
   }
-
-  function chip(f, extra = "") {
-    return `<li><button type="button" class="chip ${extra}" data-feature="${esc(f.id)}"
-      aria-label="${esc(f.name)}, ${esc(stateText(f))}${f.stale.length ? " May be stale." : ""}">
-      <i class="${glyphClass(f)}"></i><span class="text"><span class="label">${esc(f.name)}</span>
-      <span class="id">${esc(f.id)}</span></span></button></li>`;
-  }
-
-  function readiness(j) {
-    const feats = j.features.map(id => byId.get(id));
-    if (!feats.length) return { text: "No features yet", ready: false };
-    if (feats.some(f => !f)) return { text: "Refers to a feature that doesn't exist", ready: false };
-    const archived = feats.filter(f => f.status === "archived").length;
-    if (archived) return { text: `Broken: uses ${plural(archived, "archived feature")}`, ready: false };
-    const planned = feats.filter(f => f.status === "planned").length;
-    if (planned) return { text: `${planned} of ${feats.length} features still planned`, ready: false };
-    return { text: "Ready", ready: true };
-  }
-
-  function renderSummary() {
-    const shown = D.features.filter(f => f.status !== "archived");
-    const built = shown.filter(f => f.status === "active").length;
-    const journeys = D.journeys.filter(j => j.status !== "archived").length;
-    const stale = shown.filter(f => f.stale.length).length;
-    let text = `${plural(shown.length, "feature")}, ${built} built, on ${plural(journeys, "journey")}.`;
-    if (stale) text += ` <strong>${stale === 1 ? "1 entry" : stale + " entries"} may be stale.</strong>`;
-    document.getElementById("title").textContent = D.project;
-    document.getElementById("summary").innerHTML = shown.length ? text :
-      "This feature tree is empty. Run /feature-tree:bootstrap to map an existing codebase, or /feature-tree:brainstorm to design something new.";
-    document.getElementById("generated").textContent = `Updated ${D.generated}`;
-  }
-
-  function renderJourneys() {
-    const journeys = D.journeys.filter(j => state.archived || j.status !== "archived");
-    if (!journeys.length) {
-      return `<p class="empty">No journeys yet. Journeys show how features connect into what people do with the product. Add workflows and they appear here as lines.</p>` + unplaced();
-    }
-    return journeys.map(j => {
-      const r = readiness(j);
-      const stops = j.features.map(id => {
-        const f = byId.get(id);
-        if (!f) return `<div class="stop missing-stop"><i class="glyph"></i><span class="label">${esc(id)}</span><span class="id">not in the tree</span></div>`;
-        if (!visible(f)) return "";
-        const dim = matches(f) ? "" : " dim";
-        return `<button type="button" class="stop ${f.status}${dim}" data-feature="${esc(f.id)}"
-          aria-label="${esc(f.name)}, ${esc(stateText(f))}"><i class="${glyphClass(f)}"></i>
-          <span class="label">${esc(f.name)}</span><span class="id">${esc(f.id)}</span></button>`;
+  function renderNav() {
+    if (S.q) return renderResults();
+    let h = navRow("", `<i class="sym all"></i>`, "All features", `<span class="n">${entries.length}</span>`);
+    if (counts.planned) h += navRow("planned", `<i class="sym ring"></i>`, "Planned", `<span class="n">${counts.planned}</span>`);
+    if (counts.stale) h += navRow("stale", `<i class="sym orange"></i>`, "May be stale", `<span class="n">${counts.stale}</span>`);
+    if (counts.archived) h += navRow("archived", `<i class="sym grey"></i>`, "Archived", `<span class="n">${counts.archived}</span>`);
+    if (lanes.length) {
+      const order = { "in progress": 0, track: 1, parked: 2 };
+      const shown = lanes.filter(l => l.state in order).sort((a, b) => order[a.state] - order[b.state] || b.lastActive - a.lastActive);
+      const idle = lanes.filter(l => !(l.state in order));
+      h += `<h2><span>Lanes</span><span>${shown.length}</span></h2>`;
+      h += shown.map(l => {
+        const c = laneClashes(l).length;
+        if (l.state === "parked") {
+          return navRow("l:" + l.branch, `<i class="sym grey"></i>`, esc(l.branch), `<span class="n">parked</span>`, "quiet");
+        }
+        const sub = l.state === "track"
+          ? `track, ${plural(l.features.length, "feature")} since ${esc(l.base)}`
+          : `${plural(l.features.length, "feature")}, ${ago(l.lastActive)}${c ? `, <span style="color:var(--red)">${c} shared</span>` : ""}`;
+        return navRow("l:" + l.branch, `<i class="sym ${l.state === "track" ? "ring" : "green"}"></i>`,
+          `${esc(l.branch)}<span class="sub">${sub}</span>`, "", "two");
       }).join("");
-      return `<section class="journey" style="--line:${colorOf.get(j.id)}">
-        <div class="journey-head"><button type="button" class="journey-name" data-journey="${esc(j.id)}">${esc(j.name)}</button>
-        <span class="readiness ${r.ready ? "ready" : ""}">${esc(r.text)}</span></div>
-        <div class="track">${stops}</div></section>`;
-    }).join("") + unplaced();
-  }
-
-  function unplaced() {
-    const loose = D.features.filter(f => visible(f) && !f.journeys.length && matches(f));
-    if (!loose.length || !D.journeys.length) return "";
-    return `<section class="unplaced group"><h2>Not on any journey</h2>
-      <p class="count">${plural(loose.length, "feature")}</p><ul>${loose.map(f => chip(f)).join("")}</ul></section>`;
-  }
-
-  function renderFeatures() {
-    const groups = new Map();
-    const add = (key, f) => { if (!groups.has(key)) groups.set(key, []); groups.get(key).push(f); };
-    const shown = D.features.filter(visible);
-    if (state.group === "journey") {
-      for (const j of D.journeys) if (state.archived || j.status !== "archived") groups.set("j:" + j.id, []);
-      for (const f of shown) {
-        if (f.journeys.length) f.journeys.forEach(id => add("j:" + id, f));
-        else add("none", f);
-      }
-    } else {
-      for (const f of shown) add(f.id.split(".")[0], f);
+      if (idle.length) h += `<p class="note">${plural(idle.length, "lane")} without changes</p>`;
     }
-    const html = [...groups.entries()].map(([key, feats]) => {
-      let title, about = "", style = "", swatch = "", subtitle = "";
-      if (key.startsWith("j:")) {
-        const j = journeyById.get(key.slice(2));
-        title = j.name; style = `style="--line:${colorOf.get(j.id)}"`; swatch = `<i class="swatch"></i>`;
-        about = j.description;
-      } else if (key === "none") {
-        title = "Not on any journey";
-      } else {
-        const parent = byId.get(key);
-        title = parent ? parent.name : key.charAt(0) + key.slice(1).toLowerCase().replace(/_/g, " ");
-        subtitle = key;
-        if (parent) { about = parent.description; feats = feats.filter(f => f.id !== key); }
-      }
-      const listed = feats.filter(matches);
-      if (state.q && !listed.length) return "";
-      const planned = feats.filter(f => f.status === "planned").length;
-      const count = plural(feats.length, "feature") + (planned ? `, ${planned} planned` : "");
-      return `<section class="group" ${style}><h2>${swatch}${esc(title)}</h2>
-        ${about ? `<p class="about">${esc(about)}</p>` : ""}<p class="count">${count}${subtitle ? `, IDs start with ${esc(subtitle)}` : ""}</p>
-        <ul>${feats.map(f => chip(f, matches(f) ? "" : "dim")).join("")}</ul></section>`;
+    const js = journeys.filter(j => j.status !== "archived");
+    if (js.length) {
+      h += `<h2><span>Journeys</span><span>${js.length}</span></h2>`;
+      h += js.map(j => {
+        const p = plannedIn(j);
+        return navRow("j:" + j.id, `<i class="sym line${j.status === "planned" || p ? " planned" : ""}"></i>`, esc(j.name),
+          p ? `<span class="n">${p} to build</span>` : "");
+      }).join("");
+    }
+    return h;
+  }
+
+  /* Search */
+  let results = [];
+  function search(q) {
+    const s = q.toLowerCase();
+    const out = [];
+    for (const f of features) {
+      if (f.status === "archived" && S.focus !== "archived") continue;
+      const name = f.name.toLowerCase(), id = f.id.toLowerCase();
+      let score = 0;
+      if (name.startsWith(s)) score = 100;
+      else if (name.includes(" " + s)) score = 80;
+      else if (name.includes(s)) score = 60;
+      else if (id.includes(s)) score = 50;
+      else if (f.description.toLowerCase().includes(s)) score = 20;
+      else if (f.files.some(p => p.toLowerCase().includes(s)) || f.symbols.some(x => String(x.name).toLowerCase().includes(s))) score = 10;
+      if (score) out.push([score, f]);
+    }
+    out.sort((a, b) => b[0] - a[0] || a[1].name.length - b[1].name.length);
+    return out.map(x => x[1]);
+  }
+  function mark(text, q) {
+    const i = text.toLowerCase().indexOf(q.toLowerCase());
+    if (i < 0) return esc(text);
+    return esc(text.slice(0, i)) + "<mark>" + esc(text.slice(i, i + q.length)) + "</mark>" + esc(text.slice(i + q.length));
+  }
+  function renderResults() {
+    results = search(S.q);
+    active = Math.min(active, Math.max(0, results.length - 1));
+    if (!results.length) return `<div class="results"><p class="none">Nothing matches “${esc(S.q)}”.</p></div>`;
+    const shown = results.slice(0, 60);
+    return `<div class="results"><h2 style="margin:6px 10px 4px;font-size:11px;font-weight:600;color:var(--ink-3)">${plural(results.length, "entry", "entries")}</h2>` +
+      shown.map((f, i) => `<button type="button" class="row${i === active ? " active" : ""}" data-f="${esc(f.id)}" data-i="${i}">${symFor(f)}
+        <span class="t">${mark(f.name, S.q)}<span class="sub">${esc(catOf(f.id).title)}</span></span></button>`).join("") + `</div>`;
+  }
+
+  /* Field */
+  function renderSheet() {
+    const sheet = $("sheet");
+    sheet.classList.toggle("named", named);
+    sheet.innerHTML = catList.map(c => {
+      const n = c.feats.filter(f => f.status !== "archived").length;
+      const dots = c.feats.map(f => `<button type="button" class="d ${esc(f.status)}" data-f="${esc(f.id)}" aria-label="${esc(f.name)}">${named ? `<span class="t"><b>${esc(f.name)}</b>${f.description ? `<small>${esc(f.description)}</small>` : ""}</span>` : ""}</button>`).join("");
+      return `<section class="cat" data-cat="${esc(c.key)}"><h3><button type="button" data-cat="${esc(c.key)}"><span class="t">${esc(c.title)}</span><span class="n">${n}</span></button></h3><div class="dots">${dots}</div></section>`;
     }).join("");
-    return html ? `<div class="groups">${html}</div>` : `<p class="empty">Nothing matches “${esc(state.q)}”.</p>`;
+    layout();
+  }
+  function layout() {
+    const sheet = $("sheet");
+    const w = $("field").clientWidth - 72;
+    const minCol = named ? 260 : 168;
+    const cols = Math.max(1, Math.min(catList.length, Math.floor((w + 30) / (minCol + 30))));
+    sheet.style.columnCount = cols;
+    if (named) sheet.style.maxWidth = (cols * 320 + 72) + "px";
   }
 
-  function renderLanes() {
-    if (!lanes.length) return `<p class="empty">No lanes. Lanes are the repository's other git worktrees; when there are some, this view shows which features each one is changing.</p>`;
-    const chips = (ids) => ids.map(id => byId.get(id)).filter(Boolean)
-      .map(f => chip(f, clashes[f.id] ? "clash" : "")).join("");
-    const commits = n => plural(n, "commit");
-    let out = `<p class="lanes-note">Read from git when the map was last written (${esc(D.generated)}). Nothing here is recorded by agents. Ask Claude for the map again to see newer changes.</p>`;
-    const clashIds = Object.keys(clashes);
-    if (clashIds.length) {
-      out += `<p class="clash-note">Changed in more than one lane: ${clashIds.map(id =>
-        `<button type="button" data-feature="${esc(id)}">${esc(byId.get(id) ? byId.get(id).name : id)}</button> (${esc(clashes[id].join(", "))})`).join("; ")}.</p>`;
+  function centerOf(id) {
+    const el = $("sheet").querySelector(`.d[data-f="${CSS.escape(id)}"]`);
+    if (!el || !el.offsetParent) return null;
+    const r = el.getBoundingClientRect(), fr = $("field").getBoundingClientRect();
+    const field = $("field");
+    if (named) {
+      return { x: r.left - fr.left + field.scrollLeft + 7, y: r.top - fr.top + field.scrollTop + 13, el };
     }
-    for (const t of lanes.filter(l => l.state === "track")) {
-      out += `<section class="track-row"><h2>${esc(t.branch)}</h2>
-        <p>Track, from ${esc(t.base)}. ${commits(t.commits)}, last active ${ago(t.lastActive)}. ${plural(t.features.length, "feature")} changed since ${esc(t.base)}; ${plural(t.children, "lane")} created from it.</p>
-        ${t.features.length ? `<details><summary>Show the features</summary><ul>${chips(t.features)}</ul></details>` : ""}</section>`;
-    }
-    const active = lanes.filter(l => l.state === "in progress");
-    out += active.length ? `<div class="lanes-grid">${active.map(l => `<section class="lane"><h2>${esc(l.branch)}</h2>
-        <p>From ${esc(l.base)}. ${commits(l.commits)}, last active ${ago(l.lastActive)}.</p>
-        ${l.subject ? `<p class="subject">“${esc(l.subject)}”</p>` : ""}
-        <ul>${chips(l.features)}</ul>
-        ${l.unmapped ? `<p>${plural(l.unmapped, "changed file")} not in the tree.</p>` : ""}</section>`).join("")}</div>`
-      : `<p class="empty">No lane has changed anything in the last 24 hours.</p>`;
-    const parked = lanes.filter(l => l.state === "parked");
-    if (parked.length) {
-      out += `<section class="parked"><h2>Parked</h2><p>Changes not merged, and nothing in the last 24 hours.</p>
-        ${parked.map(l => `<details><summary>${esc(l.branch)}, from ${esc(l.base)}: ${plural(l.features.length, "feature")}, last active ${ago(l.lastActive)}</summary><ul>${chips(l.features)}</ul></details>`).join("")}</section>`;
-    }
-    const idle = lanes.filter(l => l.state === "no changes");
-    if (idle.length) out += `<p class="lanes-note">No changes: ${esc(idle.map(l => l.branch).join(", "))}.</p>`;
-    return `<div class="lanes-view">${out}</div>`;
+    return { x: r.left - fr.left + field.scrollLeft + r.width / 2, y: r.top - fr.top + field.scrollTop + r.height / 2, el };
   }
 
-  function list(items, render) {
-    return items.length ? `<div class="links"><ul style="list-style:none;margin:0;padding:0">${items.map(render).join("")}</ul></div>` : "<p>None</p>";
+  function modeOf() {
+    if (S.sel && byId.has(S.sel) && !isCategoryRoot(S.sel)) return "sel";
+    if (S.q) return "search";
+    if (S.sel && isCategoryRoot(S.sel)) return "cat";
+    if (S.focus) return S.focus.split(":")[0];
+    return "";
   }
 
-  function featureLink(id) {
+  function paintField() {
+    const sheet = $("sheet");
+    const mode = modeOf();
+    const on = new Map();
+    const hitCats = new Set();
+    const add = (id, cls) => { if (byId.has(id)) { on.set(id, (on.get(id) || "") + " " + cls); hitCats.add(catOf(id).key); } };
+    let route = null;
+    if (mode === "sel") {
+      const f = byId.get(S.sel);
+      add(f.id, "self");
+      f.uses.forEach(id => add(id, "uses"));
+      f.usedBy.forEach(id => add(id, "usedby"));
+    } else if (mode === "search") {
+      results.forEach(f => add(f.id, "found"));
+    } else if (mode === "cat") {
+      catOf(S.sel).feats.forEach(f => add(f.id, "found"));
+    } else if (mode === "j") {
+      const j = jById.get(S.focus.slice(2));
+      if (j) { j.features.forEach(id => add(id, "stop")); route = j.features; }
+    } else if (mode === "l") {
+      const l = laneBy.get(S.focus.slice(2));
+      if (l) l.features.forEach(id => add(id, clashes[id] && clashes[id].includes(l.branch) ? "clash" : "lane"));
+    } else if (mode === "planned") {
+      entries.filter(f => f.status === "planned").forEach(f => add(f.id, "found"));
+    } else if (mode === "stale") {
+      entries.filter(f => f.stale.length).forEach(f => add(f.id, "stale"));
+    } else if (mode === "archived") {
+      features.filter(f => f.status === "archived").forEach(f => add(f.id, "found"));
+    }
+    sheet.classList.toggle("mode", Boolean(mode));
+    sheet.classList.toggle("show-archived", mode === "archived" || (mode === "sel" && byId.get(S.sel).status === "archived"));
+    for (const el of sheet.querySelectorAll(".d")) {
+      const extra = on.get(el.dataset.f);
+      el.className = `d ${byId.get(el.dataset.f).status}${extra !== undefined ? " on" + extra : ""}`;
+    }
+    for (const el of sheet.querySelectorAll(".cat")) el.classList.toggle("hit", hitCats.has(el.dataset.cat));
+    drawOverlay(mode, route);
+  }
+
+  function drawOverlay(mode, route) {
+    const svg = $("overlay"), sheet = $("sheet");
+    svg.setAttribute("width", sheet.scrollWidth);
+    svg.setAttribute("height", sheet.scrollHeight);
+    svg.innerHTML = "";
+    const ring = $("ring");
+    const ns = "http://www.w3.org/2000/svg";
+    const paths = [];
+    const curve = (a, b) => {
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const bend = 0.18;
+      return `M${a.x},${a.y} Q${mx - dy * bend},${my + dx * bend} ${b.x},${b.y}`;
+    };
+    if (mode === "sel") {
+      const f = byId.get(S.sel);
+      const me = centerOf(f.id);
+      if (me) {
+        ring.style.transform = `translate(${me.x}px, ${me.y}px)`;
+        ring.classList.add("show");
+        if (!named || f.uses.length + f.usedBy.length <= 40) {
+          for (const id of f.uses) { const o = centerOf(id); if (o) paths.push(["rel uses", curve(me, o)]); }
+          for (const id of f.usedBy) { const o = centerOf(id); if (o) paths.push(["rel usedby", curve(o, me)]); }
+        }
+      } else ring.classList.remove("show");
+    } else if (mode === "search" && results[active]) placeRing(results[active].id);
+    else ring.classList.remove("show");
+    if (route) {
+      const pts = route.map(centerOf).filter(Boolean);
+      if (pts.length > 1) {
+        let d = `M${pts[0].x},${pts[0].y}`;
+        for (let i = 1; i < pts.length; i++) {
+          const a = pts[i - 1], b = pts[i];
+          const mx = (a.x + b.x) / 2;
+          d += ` C${mx},${a.y} ${mx},${b.y} ${b.x},${b.y}`;
+        }
+        paths.push(["route", d]);
+      }
+    }
+    const animate = document.body.classList.contains("ready") && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    for (const [cls, d] of paths) {
+      const p = document.createElementNS(ns, "path");
+      p.setAttribute("class", cls);
+      p.setAttribute("d", d);
+      svg.appendChild(p);
+      if (animate) {
+        const len = p.getTotalLength();
+        p.style.strokeDasharray = len;
+        p.style.strokeDashoffset = len;
+        p.getBoundingClientRect();
+        p.style.transition = `stroke-dashoffset ${cls === "route" ? 900 : 520}ms cubic-bezier(0.3, 0.7, 0.2, 1)`;
+        p.style.strokeDashoffset = 0;
+      }
+    }
+  }
+
+  function placeRing(id) {
+    const ring = $("ring"), c = centerOf(id);
+    if (!c) { ring.classList.remove("show"); return; }
+    ring.style.transform = `translate(${c.x}px, ${c.y}px)`;
+    ring.classList.add("show");
+  }
+
+  function showTag(id) {
+    const tag = $("tag");
     const f = byId.get(id);
-    return f ? chip(f) : `<li><span class="chip"><i class="glyph"></i><span class="text"><span class="label">${esc(id)}</span><span class="id">not in the tree</span></span></span></li>`;
+    const c = f && !named ? centerOf(id) : null;
+    if (!c) { tag.classList.remove("show"); return; }
+    tag.innerHTML = `${esc(f.name)}`;
+    tag.style.left = c.x + "px";
+    tag.style.top = c.y + "px";
+    tag.classList.add("show");
+    const fieldW = $("field").clientWidth + $("field").scrollLeft;
+    const w = tag.offsetWidth;
+    let x = c.x;
+    if (x + w / 2 > fieldW - 12) x = fieldW - 12 - w / 2;
+    if (x - w / 2 < 12) x = 12 + w / 2;
+    tag.style.left = x + "px";
   }
 
-  function journeyLink(id) {
-    const j = journeyById.get(id);
-    if (!j) return "";
-    return `<li><button type="button" class="chip" data-journey="${esc(j.id)}" style="--line:${colorOf.get(j.id)}">
-      <i class="glyph active" style="background:var(--line);border-color:var(--line)"></i>
-      <span class="text"><span class="label">${esc(j.name)}</span><span class="id">${esc(j.id)}</span></span></button></li>`;
+  /* Reader */
+  function item(f, extra = "", num = "") {
+    if (!f) return "";
+    return `<button type="button" class="item" data-f="${esc(f.id)}">${num ? `<span class="num">${num}</span>` : ""}${symFor(f)}<span class="t"><b>${esc(f.name)}</b>${extra}</span></button>`;
+  }
+  function missing(id, num = "") {
+    if (isCategoryRoot(id)) return `<button type="button" class="item" data-cat="${esc(catOf(id).key)}">${num ? `<span class="num">${num}</span>` : ""}<i class="sym all"></i><span class="t"><b>${esc(catOf(id).title)}</b><small>the whole part</small></span></button>`;
+    return `<div class="item">${num ? `<span class="num">${num}</span>` : ""}<i class="sym ring"></i><span class="t"><b>${esc(id)}</b><small>not in the tree</small></span></div>`;
+  }
+  const catCaption = f => `<small>${esc(catOf(f.id).title)}</small>`;
+  function featureList(ids, key, limit = 10, caption = catCaption) {
+    if (!ids.length) return `<p class="quiet" style="margin:0;font-size:12px">None</p>`;
+    const open = expanded.has(key);
+    const shown = open ? ids : ids.slice(0, limit);
+    let h = `<div class="list">${shown.map(id => byId.has(id) && !isCategoryRoot(id) ? item(byId.get(id), caption(byId.get(id))) : missing(id)).join("")}</div>`;
+    if (ids.length > shown.length) h += `<button type="button" class="more" data-more="${esc(key)}">Show all ${ids.length}</button>`;
+    return h;
+  }
+  const expanded = new Set();
+
+  function stateLine(f) {
+    const p = [];
+    p.push(`<span class="pill">${symFor(f)}${{ active: "Built", planned: "Planned", archived: "Archived" }[f.status] || esc(f.status)}</span>`);
+    if (f.stale.length) p.push(`<span class="pill orange"><i class="sym orange"></i>May be stale</span>`);
+    if (changingIn.has(f.id)) p.push(`<span class="pill ${clashes[f.id] ? "red" : "green"}"><i class="sym" style="background:currentColor"></i>Changing in ${esc(changingIn.get(f.id).join(" and "))}</span>`);
+    return `<div class="state">${p.join("")}</div>`;
   }
 
   function linkList(links) {
-    if (!links.length) return "";
-    return `<h3>Links</h3>` + links.map(l => {
-      const kind = `<span class="kind">${esc(l.kind || "link")}${l.note ? `, ${esc(l.note)}` : ""}</span>`;
-      if (!l.url) return `<p class="linked">${kind}<br>${esc(l.path)} (not found)</p>`;
-      const img = l.picture ? `<a href="${esc(l.url)}"><img src="${esc(l.url)}" alt="${esc((l.kind || "picture") + ": " + l.path)}" loading="lazy"></a>` : "";
-      return `<p class="linked">${kind}${img}${img ? "" : "<br>"}<a href="${esc(l.url)}">${esc(l.path)}</a></p>`;
-    }).join("");
+    if (!links || !links.length) return "";
+    return `<h4>Links</h4><div class="links">` + links.map(l => {
+      const kind = `<span class="k">${esc(l.kind || "link")}${l.note ? ` · ${esc(l.note)}` : ""}</span>`;
+      if (!l.url) return `<p>${kind}${esc(l.path)} <span class="quiet">(not found)</span></p>`;
+      const img = l.picture ? `<a href="${esc(l.url)}"><img src="${esc(l.url)}" alt="${esc(l.path)}" loading="lazy"></a>` : "";
+      return `<p>${kind}${img}<a href="${esc(l.url)}">${esc(l.path)}</a></p>`;
+    }).join("") + `</div>`;
   }
 
-  function renderPanel() {
-    const panel = document.getElementById("panel");
-    const [kind, id] = state.sel ? [state.sel.slice(0, 1), state.sel.slice(2)] : [];
-    const close = `<button type="button" class="close" data-close>Close</button>`;
-    if (kind === "f" && byId.has(id)) {
-      const f = byId.get(id);
-      panel.innerHTML = `${close}<h2>${esc(f.name)}</h2><p class="pid">${esc(f.id)}${f.confidence ? `, mapped with ${esc(f.confidence.toLowerCase())} confidence` : ""}</p>
-        <p class="state"><i class="${glyphClass(f)}"></i>${esc(stateText(f))}</p>
-        ${f.stale.length ? `<p class="warn">May be stale: ${esc(f.stale.join("; "))}.</p>` : ""}
-        ${f.elsewhere.length ? `<p class="message">Not in this checkout yet, ${esc(f.elsewhere.join("; "))}.</p>` : ""}
-        ${f.message ? `<p class="message">Note for whoever works on it next: ${esc(f.message)}</p>` : ""}
-        ${changingIn.has(f.id) ? `<p class="message">Being changed in ${esc(changingIn.get(f.id).map(l => `${l.branch} (last active ${ago(l.lastActive)})`).join(", "))}.</p>` : ""}
-        ${f.description ? `<p>${esc(f.description)}</p>` : ""}
-        ${f.notes ? `<h3>How it works</h3><p>${esc(f.notes)}</p>` : ""}
-        ${linkList(f.links)}
-        <h3>Files</h3>${f.files.length ? `<ul class="code">${f.files.map(p => `<li>${esc(p)}</li>`).join("")}</ul>` : "<p>None recorded</p>"}
-        ${f.symbols.length ? `<h3>Code symbols</h3><ul class="code">${f.symbols.map(s => `<li>${esc(s.name)}${s.location ? ` <span class="where">in ${esc(s.location)}</span>` : ""}</li>`).join("")}</ul>` : ""}
-        <h3>Uses</h3>${list(f.uses, featureLink)}
-        <h3>Used by</h3>${list(f.usedBy, featureLink)}
-        <h3>Journeys</h3>${list(f.journeys, journeyLink)}`;
-    } else if (kind === "j" && journeyById.has(id)) {
-      const j = journeyById.get(id);
-      const r = readiness(j);
-      panel.innerHTML = `${close}<h2>${esc(j.name)}</h2><p class="pid">${esc(j.id)}</p>
-        <p class="state" style="color:${r.ready ? "var(--built)" : "inherit"}">${esc(r.text)}</p>
-        ${j.description ? `<p>${esc(j.description)}</p>` : ""}
-        ${j.purpose ? `<h3>Why it exists</h3><p>${esc(j.purpose)}</p>` : ""}
-        ${j.steps.length ? `<h3>How it goes</h3><ol>${j.steps.map(s => `<li>${esc(s)}</li>`).join("")}</ol>` : ""}
-        ${linkList(j.links)}
-        <h3>Features, in order</h3>${list(j.features, featureLink)}`;
-    } else {
-      panel.hidden = true;
+  function featurePage(f) {
+    const c = catOf(f.id);
+    let h = `<p class="eyebrow"><span>${esc(c.title)}</span><code>${esc(f.id)}</code></p><h2>${esc(f.name)}</h2>${stateLine(f)}`;
+    if (f.stale.length) h += `<p class="callout orange">${esc(f.stale.join("; "))}</p>`;
+    if (f.message) h += `<p class="callout">${esc(f.message)}</p>`;
+    if (f.unfinished) h += `<p class="callout">Unfinished: ${esc(f.unfinished)}</p>`;
+    if (f.description) h += `<p class="lede">${esc(f.description)}</p>`;
+    if (f.notes) {
+      const open = expanded.has("notes");
+      h += `<h4>How it works</h4><p class="notes${open ? "" : " clamp"}">${esc(f.notes)}</p>`;
+      if (!open && f.notes.length > 300) h += `<button type="button" class="more" data-more="notes">More</button>`;
+    }
+    h += `<h4><i class="k uses"></i>Uses ${f.uses.length ? `<span>${f.uses.length}</span>` : ""}</h4>${featureList(f.uses, "uses")}`;
+    h += `<h4><i class="k usedby"></i>Used by ${f.usedBy.length ? `<span>${f.usedBy.length}</span>` : ""}</h4>${featureList(f.usedBy, "usedby")}`;
+    if (f.journeys.length) {
+      h += `<h4>Journeys</h4><div class="list">${f.journeys.map(id => jById.get(id)).filter(Boolean).map(j =>
+        `<button type="button" class="item" data-focus="j:${esc(j.id)}"><i class="sym line${plannedIn(j) ? " planned" : ""}"></i><span class="t"><b>${esc(j.name)}</b></span></button>`).join("")}</div>`;
+    }
+    h += linkList(f.links);
+    if (f.files.length) h += `<h4>Files</h4><ul class="code">${f.files.map(p => `<li>${esc(p)}</li>`).join("")}</ul>`;
+    if (f.symbols.length) {
+      const open = expanded.has("symbols");
+      const shown = open ? f.symbols : f.symbols.slice(0, 6);
+      const sameFile = f.files.length === 1;
+      h += `<h4>Code symbols <span>${f.symbols.length}</span></h4><ul class="code">${shown.map(s => `<li>${esc(s.name)}${s.location && !(sameFile && s.location === f.files[0]) ? ` <span class="w">${esc(s.location)}</span>` : ""}</li>`).join("")}</ul>`;
+      if (f.symbols.length > shown.length) h += `<button type="button" class="more" data-more="symbols">Show all ${f.symbols.length}</button>`;
+    }
+    if (f.elsewhere.length) h += `<h4>On other branches</h4><p class="notes">${esc(f.elsewhere.join("; "))}</p>`;
+    return h;
+  }
+
+  function categoryPage(c) {
+    const feats = c.feats.filter(f => f.status !== "archived");
+    const planned = feats.filter(f => f.status === "planned").length;
+    let h = `<p class="eyebrow"><span>Part</span><code>${esc(c.key)}</code></p><h2>${esc(c.title)}</h2>`;
+    h += `<p class="quiet" style="margin:0 0 12px">${plural(feats.length, "feature")}${planned ? `, ${planned} planned` : ""}</p>`;
+    if (c.root && c.root.description) h += `<p class="lede">${esc(c.root.description)}</p>`;
+    h += `<h4>Features</h4><div class="list">${feats.map(f => item(f, f.stale.length ? `<small class="orange">may be stale</small>` : "")).join("")}</div>`;
+    return h;
+  }
+
+  function journeyPage(j) {
+    const p = plannedIn(j);
+    const miss = j.features.filter(id => !byId.has(id)).length;
+    let status = !j.features.length ? "No features yet" : miss ? "Refers to a feature that isn't in the tree" : p ? `${p} of ${j.features.length} still planned` : "Ready";
+    let h = `<p class="eyebrow"><span>Journey</span><code>${esc(j.id)}</code></p><h2>${esc(j.name)}</h2>`;
+    h += `<div class="state"><span class="pill${p || miss ? "" : " green"}"><i class="sym line${p ? " planned" : ""}"${p || miss ? "" : ' style="background:currentColor"'}></i>${esc(status)}</span></div>`;
+    if (j.description) h += `<p class="lede">${esc(j.description)}</p>`;
+    if (j.purpose) h += `<h4>Why it exists</h4><p class="notes">${esc(j.purpose)}</p>`;
+    if (j.steps.length) h += `<h4>How it goes</h4><ol class="steps">${j.steps.map(s => `<li>${esc(s)}</li>`).join("")}</ol>`;
+    h += `<h4>Features, in order</h4><div class="list">${j.features.map((id, i) => byId.has(id) ? item(byId.get(id), catCaption(byId.get(id)), String(i + 1)) : missing(id, String(i + 1))).join("")}</div>`;
+    h += linkList(j.links);
+    return h;
+  }
+
+  function lanePage(l) {
+    const mine = laneClashes(l);
+    const label = { "in progress": "Changed in the last 24 hours", track: "A track: other lanes branch from it", parked: "Parked: not merged, nothing in the last 24 hours", "no changes": "No changes" }[l.state] || l.state;
+    let h = `<p class="eyebrow"><span>Lane from ${esc(l.base)}</span></p><h2>${esc(l.branch)}</h2>`;
+    h += `<div class="state"><span class="pill${l.state === "in progress" ? " green" : ""}"><i class="sym ${l.state === "in progress" ? "green" : l.state === "track" ? "ring" : "grey"}"></i>${esc(label)}</span>${mine.length ? `<span class="pill red"><i class="sym" style="background:currentColor"></i>${mine.length} shared with other lanes</span>` : ""}</div>`;
+    h += `<p class="quiet" style="margin:0 0 6px;font-size:12px">${plural(l.commits, "commit")}, last active ${ago(l.lastActive)}${l.unmapped ? `. ${plural(l.unmapped, "changed file")} not in the tree` : ""}.</p>`;
+    if (l.subject) h += `<p class="lede">${esc(l.subject)}</p>`;
+    if (mine.length) {
+      const others = new Map();
+      for (const id of mine) for (const b of clashes[id]) if (b !== l.branch) { if (!others.has(b)) others.set(b, []); others.get(b).push(id); }
+      for (const [b, ids] of others) {
+        h += `<h4><i class="sym" style="background:var(--red);width:7px;height:7px"></i>Also changed in ${esc(b)} <span>${ids.length}</span></h4>${featureList(ids, "clash:" + b, 8)}`;
+      }
+    }
+    const rest = l.features.filter(id => !mine.includes(id));
+    h += `<h4><i class="sym green" style="width:7px;height:7px"></i>${mine.length ? "Changed only here" : "Changed"} <span>${rest.length}</span></h4>${featureList(rest, "lane", 12)}`;
+    h += `<p class="hint">Read from git when the map was written, ${esc(D.generated)}.</p>`;
+    return h;
+  }
+
+  function groupedList(list, captionFor) {
+    const groups = new Map();
+    for (const f of list) { const c = catOf(f.id); if (!groups.has(c)) groups.set(c, []); groups.get(c).push(f); }
+    return [...groups.entries()].sort((a, b) => a[0].title.localeCompare(b[0].title)).map(([c, fs]) =>
+      `<p class="subhead">${esc(c.title)}</p><div class="list">${fs.map(f => item(f, captionFor(f))).join("")}</div>`).join("");
+  }
+
+  function focusPage() {
+    const [kind, id] = [S.focus.split(":")[0], S.focus.slice(2)];
+    if (kind === "j" && jById.has(id)) return journeyPage(jById.get(id));
+    if (kind === "l" && laneBy.has(id)) return lanePage(laneBy.get(id));
+    if (S.focus === "planned") {
+      const list = entries.filter(f => f.status === "planned");
+      return `<p class="eyebrow">Planned</p><h2>${plural(list.length, "feature")} to build</h2><p class="quiet" style="margin:0 0 4px;font-size:12px">Chosen and described, with no code yet.</p>` + groupedList(list, () => "");
+    }
+    if (S.focus === "stale") {
+      const list = entries.filter(f => f.stale.length);
+      return `<p class="eyebrow">May be stale</p><h2>${plural(list.length, "entry", "entries")} to check</h2><p class="quiet" style="margin:0 0 4px;font-size:12px">A file is missing, a symbol wasn't found, or the files changed after the entry was written.</p>` +
+        groupedList(list, f => `<small class="orange">${esc(f.stale[0])}${f.stale.length > 1 ? ` and ${f.stale.length - 1} more` : ""}</small>`);
+    }
+    if (S.focus === "archived") {
+      const list = features.filter(f => f.status === "archived");
+      return `<p class="eyebrow">Archived</p><h2>${plural(list.length, "feature")} no longer used</h2>` + groupedList(list, () => "");
+    }
+    return null;
+  }
+
+  function overviewPage() {
+    if (!entries.length) {
+      return `<h2 class="big">Nothing mapped yet</h2><p class="empty-note">Run /feature-tree:bootstrap to map an existing codebase, or /feature-tree:brainstorm to design something new.</p>`;
+    }
+    const built = entries.filter(f => f.status === "active").length;
+    const js = journeys.filter(j => j.status !== "archived");
+    const ready = js.filter(j => !plannedIn(j) && j.features.length).length;
+    const nCats = catList.filter(c => c.feats.some(f => f.status !== "archived")).length;
+    let h = `<p class="eyebrow">${esc(D.project)}</p><p class="big">${plural(entries.length, "feature")}</p>`;
+    h += `<p class="lede quiet">${built} built${counts.planned ? ` and ${counts.planned} planned` : ""}, in ${plural(nCats, "part")}${js.length ? `, on ${plural(js.length, "journey")}, ${ready === js.length ? "all ready" : `${ready} of them ready`}` : ""}.</p>`;
+    const facts = [];
+    if (counts.stale) facts.push(`<button type="button" class="item" data-focus="stale"><i class="sym orange"></i><span class="t"><b>${plural(counts.stale, "entry", "entries")} may be stale</b><small>Their files or symbols changed after they were written</small></span></button>`);
+    const moving = lanes.filter(l => l.state === "in progress");
+    if (moving.length) {
+      const nShared = Object.keys(clashes).length;
+      facts.push(`<button type="button" class="item" data-focus="l:${esc(moving.sort((a, b) => b.lastActive - a.lastActive)[0].branch)}"><i class="sym green"></i><span class="t"><b>${plural(moving.length, "lane")} changed today</b><small>${nShared ? `${plural(nShared, "feature")} changed in more than one` : "No feature is changed in two of them"}</small></span></button>`);
+    }
+    if (counts.planned) facts.push(`<button type="button" class="item" data-focus="planned"><i class="sym ring"></i><span class="t"><b>${plural(counts.planned, "feature")} planned</b><small>Chosen and described, not built yet</small></span></button>`);
+    if (facts.length) h += `<div class="facts list">${facts.join("")}</div>`;
+    const load = entries.filter(f => f.usedBy.length >= 3).sort((a, b) => b.usedBy.length - a.usedBy.length).slice(0, 5);
+    if (load.length && entries.length > 30) h += `<h4>What most of it rests on</h4><div class="list">${load.map(f => item(f, `<small>used by ${f.usedBy.length}</small>`)).join("")}</div>`;
+    h += `<div class="legend"><span><i class="sym"></i>Built</span><span><i class="sym ring"></i>Planned</span></div>`;
+    h += `<p class="hint">${named ? "Click a feature to read it." : "Point at a dot to read it here, and click to keep it."} Type to find an entry.</p>`;
+    return h;
+  }
+
+  function renderReader() {
+    const reader = $("reader");
+    let body, key, peek = false;
+    const back = trail.length ? trail[trail.length - 1] : null;
+    if (S.sel && byId.has(S.sel) && !isCategoryRoot(S.sel)) { body = featurePage(byId.get(S.sel)); key = "f:" + S.sel; }
+    else if (S.sel && isCategoryRoot(S.sel)) { body = categoryPage(catOf(S.sel)); key = "c:" + S.sel; }
+    else if (S.q && results[active]) { body = featurePage(results[active]); key = "p:" + results[active].id; peek = true; }
+    else if ((hover || S.peek) && byId.has(hover || S.peek)) { body = featurePage(byId.get(hover || S.peek)); key = "p:" + (hover || S.peek); peek = true; }
+    else if (S.focus && (body = focusPage())) key = "focus:" + S.focus;
+    else { body = overviewPage(); key = "home"; }
+    let bar = "";
+    if (!peek && key !== "home") {
+      let left = "";
+      if (back) left = `<button type="button" data-back aria-label="Back"><svg width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 1L1.5 6 6 11"/></svg><span>${esc(labelOf(back))}</span></button>`;
+      else if (S.sel && S.focus) left = `<button type="button" data-unsel><svg width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 1L1.5 6 6 11"/></svg><span>${esc(labelOf({ sel: "", focus: S.focus }))}</span></button>`;
+      bar = `<div class="bar">${left || "<span></span>"}<button type="button" class="x" data-close aria-label="Close">×</button></div>`;
+    }
+    const dir = renderReader.dir || "";
+    renderReader.dir = "";
+    reader.innerHTML = `<div class="page${key !== lastPage && lastPage ? " enter" : ""}${dir === "back" ? " back" : ""}${peek ? " peek" : ""}">${bar}${body}</div>`;
+    if (key !== lastPage && !peek) reader.scrollTop = 0;
+    lastPage = key;
+  }
+  function labelOf(st) {
+    if (st.sel && byId.has(st.sel)) return isCategoryRoot(st.sel) ? catOf(st.sel).title : byId.get(st.sel).name;
+    if (st.focus.startsWith("j:") && jById.has(st.focus.slice(2))) return jById.get(st.focus.slice(2)).name;
+    if (st.focus.startsWith("l:")) return st.focus.slice(2);
+    return { planned: "Planned", stale: "May be stale", archived: "Archived" }[st.focus] || "Overview";
+  }
+
+  function render(opts = {}) {
+    $("nav").innerHTML = renderNav();
+    if (opts.sheet) renderSheet();
+    paintField();
+    renderReader();
+    save();
+  }
+
+  function go(next) {
+    trail.push({ sel: S.sel, focus: S.focus });
+    if (trail.length > 50) trail.shift();
+    Object.assign(S, next);
+    expanded.clear();
+    hover = "";
+    $("tag").classList.remove("show");
+    render();
+  }
+
+  /* Events */
+  document.addEventListener("click", e => {
+    const t = e.target.closest("[data-f],[data-focus],[data-cat],[data-more],[data-back],[data-close],[data-unsel]");
+    if (!t) {
+      if (e.target.closest("#field") && (S.sel || S.focus)) { trail = []; Object.assign(S, { sel: "" }); if (!S.sel) S.focus = S.focus; S.sel = ""; render(); }
       return;
     }
-    panel.hidden = false;
-  }
-
-  function render() {
-    renderSummary();
-    document.querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.view === state.view)));
-    document.querySelectorAll("[data-group]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.group === state.group)));
-    document.getElementById("grouping").classList.toggle("hidden", state.view !== "features");
-    document.getElementById("search").value = state.q;
-    document.getElementById("archived").checked = state.archived;
-    document.getElementById("lanes-button").classList.toggle("hidden", !lanes.length);
-    document.getElementById("view").innerHTML =
-      state.view === "journeys" ? renderJourneys() : state.view === "lanes" ? renderLanes() : renderFeatures();
-    renderPanel();
-    saveState();
-  }
-
-  function relate(id) {
-    const view = document.getElementById("view");
-    const f = byId.get(id);
-    view.classList.toggle("relating", Boolean(f));
-    view.querySelectorAll(".is-focus, .is-uses, .is-used-by").forEach(el => el.classList.remove("is-focus", "is-uses", "is-used-by"));
-    if (!f) return;
-    view.querySelectorAll("[data-feature]").forEach(el => {
-      const other = el.dataset.feature;
-      if (other === id) el.classList.add("is-focus");
-      else if (f.uses.includes(other)) el.classList.add("is-uses");
-      else if (f.usedBy.includes(other)) el.classList.add("is-used-by");
-    });
-  }
-
-  document.addEventListener("click", e => {
-    const t = e.target.closest("[data-view],[data-group],[data-feature],[data-journey],[data-close]");
-    if (!t) return;
-    if (t.dataset.view) state.view = t.dataset.view;
-    else if (t.dataset.group) state.group = t.dataset.group;
-    else if (t.dataset.feature) state.sel = "f:" + t.dataset.feature;
-    else if (t.dataset.journey) state.sel = "j:" + t.dataset.journey;
-    else if (t.hasAttribute("data-close")) state.sel = "";
-    render();
+    if (t.dataset.more) { expanded.add(t.dataset.more); renderReader(); return; }
+    if (t.hasAttribute("data-back")) {
+      const prev = trail.pop();
+      Object.assign(S, prev); expanded.clear(); renderReader.dir = "back"; render(); return;
+    }
+    if (t.hasAttribute("data-unsel")) { trail = []; S.sel = ""; renderReader.dir = "back"; render(); return; }
+    if (t.hasAttribute("data-close")) { trail = []; S.sel = ""; S.focus = ""; renderReader.dir = "back"; render(); return; }
+    if (t.dataset.f !== undefined) {
+      if (t.closest(".results")) { go({ sel: t.dataset.f }); return; }
+      if (S.sel === t.dataset.f) return;
+      go({ sel: t.dataset.f });
+    } else if (t.dataset.cat !== undefined) {
+      const c = cats.get(t.dataset.cat);
+      if (c && c.root && !c.single) go({ sel: c.root.id });
+    } else if (t.dataset.focus !== undefined) {
+      trail = [];
+      Object.assign(S, { focus: t.dataset.focus, sel: "", q: "" });
+      $("q").value = "";
+      expanded.clear();
+      render();
+    }
   });
-  const view = document.getElementById("view");
-  view.addEventListener("mouseover", e => { const t = e.target.closest("[data-feature]"); relate(t ? t.dataset.feature : null); });
-  view.addEventListener("mouseleave", () => relate(null));
-  view.addEventListener("focusin", e => { const t = e.target.closest("[data-feature]"); relate(t ? t.dataset.feature : null); });
-  view.addEventListener("focusout", () => relate(null));
-  document.getElementById("search").addEventListener("input", e => { state.q = e.target.value.trim(); render(); document.getElementById("search").focus(); });
-  document.getElementById("archived").addEventListener("change", e => { state.archived = e.target.checked; render(); });
-  document.addEventListener("keydown", e => { if (e.key === "Escape" && state.sel) { state.sel = ""; render(); } });
-  // The file is rewritten on every change to the map; reload when the tab is looked at again.
+
+  const field = $("field");
+  field.addEventListener("mouseover", e => {
+    const t = e.target.closest(".d");
+    if (!t) return;
+    showTag(t.dataset.f);
+    if (!S.sel && !S.focus && !S.q && hover !== t.dataset.f) { hover = t.dataset.f; renderReader(); }
+  });
+  field.addEventListener("mouseleave", () => {
+    $("tag").classList.remove("show");
+    if (hover) { hover = ""; renderReader(); }
+  });
+  field.addEventListener("mouseout", e => { if (!e.relatedTarget || !e.relatedTarget.closest || !e.relatedTarget.closest(".d")) $("tag").classList.remove("show"); });
+  $("reader").addEventListener("mouseover", e => {
+    const t = e.target.closest("[data-f]");
+    if (t) showTag(t.dataset.f); else $("tag").classList.remove("show");
+  });
+  $("nav").addEventListener("mouseover", e => {
+    const t = e.target.closest(".results [data-f]");
+    if (t) showTag(t.dataset.f);
+  });
+  $("reader").addEventListener("mouseleave", () => $("tag").classList.remove("show"));
+
+  const q = $("q");
+  q.addEventListener("input", () => {
+    S.q = q.value.trim(); active = 0;
+    $("nav").innerHTML = renderNav();
+    paintField(); renderReader(); save();
+    if (results[0]) showTag(results[0].id); else $("tag").classList.remove("show");
+  });
+  q.addEventListener("keydown", e => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      active = Math.max(0, Math.min(Math.min(results.length, 60) - 1, active + (e.key === "ArrowDown" ? 1 : -1)));
+      $("nav").innerHTML = renderNav();
+      const el = $("nav").querySelector(".results .active");
+      if (el) { el.scrollIntoView({ block: "nearest" }); showTag(el.dataset.f); placeRing(el.dataset.f); }
+      renderReader();
+    } else if (e.key === "Enter" && results[active]) {
+      go({ sel: results[active].id });
+    } else if (e.key === "Escape") {
+      e.stopPropagation();
+      q.value = ""; S.q = ""; q.blur(); $("tag").classList.remove("show"); render();
+    }
+  });
+  document.addEventListener("keydown", e => {
+    if (e.target === q) return;
+    if (e.key === "Escape") {
+      if (S.sel) { trail = []; S.sel = ""; renderReader.dir = "back"; render(); }
+      else if (S.focus) { S.focus = ""; renderReader.dir = "back"; render(); }
+      return;
+    }
+    if ((e.key === "/" && !e.metaKey) || (e.key === "f" && e.metaKey)) { e.preventDefault(); q.focus(); q.select(); return; }
+    if ((e.key === "[" && e.metaKey) || (e.key === "Backspace" && trail.length)) {
+      if (trail.length) { e.preventDefault(); Object.assign(S, trail.pop()); renderReader.dir = "back"; render(); }
+      return;
+    }
+    if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey && /\S/.test(e.key) && !e.target.closest("input,textarea")) q.focus();
+  });
+  let rt;
+  window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { layout(); paintField(); }, 80); });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") location.reload(); });
 
-  render();
+  $("title").textContent = D.project;
+  $("updated").textContent = `Updated ${D.generated}`;
+  q.value = S.q;
+  render({ sheet: true });
+  if (S.peek) showTag(S.peek);
+  else if (S.q && results[0]) showTag(results[0].id);
+  requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add("ready")));
 })();
 </script>
 </body>
