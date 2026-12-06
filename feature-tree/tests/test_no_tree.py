@@ -38,3 +38,13 @@ def test_search_says_when_the_tree_is_empty(monkeypatch, tmp_path):
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
     mcp_server.get_db().close()
     assert mcp_server.search_features("login").startswith("The feature tree is empty.")
+
+
+def test_unknown_and_duplicate_ids_are_reported(monkeypatch, tmp_path):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    mcp_server.add_feature(id="AUTH.login", name="Login")
+    assert "already exists" in mcp_server.add_feature(id="AUTH.login", name="Login")
+    assert "not found" in mcp_server.update_feature(id="AUTH.logout", name="Logout")
+    mcp_server.add_workflow(id="USER.login_flow", name="Login flow", depends_on=["AUTH.login"])
+    assert "already exists" in mcp_server.add_workflow(id="USER.login_flow", name="Login flow")
+    assert "not found" in mcp_server.update_workflow(id="USER.other", purpose="x")

@@ -274,6 +274,9 @@ def add_feature(
     code_symbols format: [{"name": ..., "location": <file path>}]"""
     db = get_db()
     try:
+        if db.get_feature(id):
+            return json.dumps({"ok": False, "error": f"{id} already exists. Use update_feature to change it."})
+
         # Validate uses references
         warnings = []
         if uses:
@@ -327,6 +330,9 @@ def update_feature(
         return NO_TREE
     db = get_db()
     try:
+        if not db.get_feature(id):
+            return json.dumps({"ok": False, "error": f"{id} not found. Use add_feature to create it."})
+
         fields = {}
         if name is not None:
             fields["name"] = name
@@ -559,6 +565,9 @@ def add_workflow(
     Fields: description (YC partner), purpose (technical), steps (walkthrough), depends_on (feature IDs)."""
     db = get_db()
     try:
+        if db.get_workflow(id):
+            return json.dumps({"ok": False, "error": f"{id} already exists. Use update_workflow to change it."})
+
         # Validate depends_on references
         warnings = []
         if depends_on:
@@ -698,6 +707,9 @@ def update_workflow(
         return NO_TREE
     db = get_db()
     try:
+        if not db.get_workflow(id):
+            return json.dumps({"ok": False, "error": f"{id} not found. Use add_workflow to create it."})
+
         fields = {}
         if status is not None:
             fields["status"] = status
