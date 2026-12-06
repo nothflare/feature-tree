@@ -1,9 +1,6 @@
 # tests/test_embeddings.py
 """Test embeddings module (without API key - FTS fallback only)."""
 import json
-import os
-import tempfile
-from pathlib import Path
 
 from feature_tree import embeddings
 
@@ -47,77 +44,46 @@ def test_workflow_to_text():
     assert "AUTH.login" in text
 
 
-def test_get_embedding_no_api_key():
+def _clear_keys(monkeypatch):
+    for name in ("FT_EMBEDDING_API_KEY", "FT_PLUGIN_EMBEDDING_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_get_embedding_no_api_key(monkeypatch):
     """Without API key, get_embedding returns None."""
-    # Clear any existing API key
-    old_key = os.environ.pop("FT_EMBEDDING_API_KEY", None)
-    try:
-        result = embeddings.get_embedding("test text")
-        assert result is None
-    finally:
-        if old_key:
-            os.environ["FT_EMBEDDING_API_KEY"] = old_key
+    _clear_keys(monkeypatch)
+    assert embeddings.get_embedding("test text") is None
 
 
-def test_semantic_search_fallback():
+def test_semantic_search_fallback(monkeypatch, tmp_path):
     """Semantic search returns empty list when no API key (FTS fallback handles it)."""
-    with tempfile.TemporaryDirectory() as tmpdir:
-        db_path = Path(tmpdir)
-
-        # Clear any existing API key
-        old_key = os.environ.pop("FT_EMBEDDING_API_KEY", None)
-        try:
-            result = embeddings.search_features_semantic("test", db_path)
-            assert result == []  # Empty because no embeddings available
-        finally:
-            if old_key:
-                os.environ["FT_EMBEDDING_API_KEY"] = old_key
+    _clear_keys(monkeypatch)
+    assert embeddings.search_features_semantic("test", tmp_path) == []
 
 
-def test_embed_feature_no_api_key():
+def test_embed_feature_no_api_key(monkeypatch, tmp_path):
     """embed_feature returns False when no API key."""
-    with tempfile.TemporaryDirectory() as tmpdir:
-        db_path = Path(tmpdir)
-        feature = {"id": "TEST", "name": "Test", "status": "planned"}
-
-        old_key = os.environ.pop("FT_EMBEDDING_API_KEY", None)
-        try:
-            result = embeddings.embed_feature(feature, db_path)
-            assert result is False
-        finally:
-            if old_key:
-                os.environ["FT_EMBEDDING_API_KEY"] = old_key
+    _clear_keys(monkeypatch)
+    feature = {"id": "TEST", "name": "Test", "status": "planned"}
+    assert embeddings.embed_feature(feature, tmp_path) is False
 
 
-def test_get_embedding_config():
+def test_get_embedding_config(monkeypatch):
     """Config reads from environment with defaults."""
-    # Clear env vars
-    old_endpoint = os.environ.pop("FT_EMBEDDING_ENDPOINT", None)
-    old_model = os.environ.pop("FT_EMBEDDING_MODEL", None)
-    old_key = os.environ.pop("FT_EMBEDDING_API_KEY", None)
+    _clear_keys(monkeypatch)
+    monkeypatch.delenv("FT_EMBEDDING_ENDPOINT", raising=False)
+    monkeypatch.delenv("FT_EMBEDDING_MODEL", raising=False)
 
-    try:
-        config = embeddings.get_embedding_config()
+    config = embeddings.get_embedding_config()
+    assert config["endpoint"] == "https://openrouter.ai/api/v1/embeddings"
+    assert config["model"] == "openai/text-embedding-3-small"
+    assert config["api_key"] == ""
 
-        assert config["endpoint"] == "https://openrouter.ai/api/v1/embeddings"
-        assert config["model"] == "openai/text-embedding-3-small"
-        assert config["api_key"] == ""
+    monkeypatch.setenv("FT_EMBEDDING_ENDPOINT", "https://custom.api/embeddings")
+    monkeypatch.setenv("FT_EMBEDDING_MODEL", "custom-model")
+    monkeypatch.setenv("FT_EMBEDDING_API_KEY", "test-key")
 
-        # Test with custom values
-        os.environ["FT_EMBEDDING_ENDPOINT"] = "https://custom.api/embeddings"
-        os.environ["FT_EMBEDDING_MODEL"] = "custom-model"
-        os.environ["FT_EMBEDDING_API_KEY"] = "test-key"
-
-        config = embeddings.get_embedding_config()
-
-        assert config["endpoint"] == "https://custom.api/embeddings"
-        assert config["model"] == "custom-model"
-        assert config["api_key"] == "test-key"
-    finally:
-        # Restore
-        if old_endpoint:
-            os.environ["FT_EMBEDDING_ENDPOINT"] = old_endpoint
-        if old_model:
-            os.environ["FT_EMBEDDING_MODEL"] = old_model
-        if old_key:
-            os.environ["FT_EMBEDDING_API_KEY"] = old_key
+    config = embeddings.get_embedding_config()
+    assert config["endpoint"] == "https://custom.api/embeddings"
+    assert config["model"] == "custom-model"
+    assert config["api_key"] == "test-key"
