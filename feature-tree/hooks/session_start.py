@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from feature_tree import lanes as lane_reader  # noqa: E402
 from feature_tree.freshness import Checker  # noqa: E402
 from feature_tree.repo import map_root  # noqa: E402
 
@@ -48,6 +49,21 @@ def describe_tree(db_path: Path, checkout: Path) -> str | None:
     )
     if unfinished:
         lines.append("Unfinished work: " + ", ".join(f"{fid} ({state})" for fid, state in unfinished) + ".")
+
+    try:
+        found = lane_reader.attach_features(lane_reader.read_lanes(checkout), features)
+    except Exception:
+        found = []
+    if found:
+        import time
+        tracks = {l.base for l in found}
+        in_progress = [l for l in lane_reader.sort_out(found, time.time())[0] if l.branch not in tracks]
+        if in_progress:
+            lines.append("Lanes in progress: " + ", ".join(
+                f"{l.branch} ({plural(len(l.features), 'feature')})" for l in in_progress) + ".")
+            clashes = lane_reader.collisions(in_progress)
+            if clashes:
+                lines.append("Changed in more than one lane: " + ", ".join(clashes) + ". lanes shows the details.")
 
     checker = Checker(checkout)
     stale = sorted(f["id"] for f in features if checker.problems(f))

@@ -4,6 +4,7 @@
 
 import json
 import os
+import time
 from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
@@ -14,6 +15,7 @@ from feature_tree import embeddings
 from feature_tree import repo
 from feature_tree.freshness import Checker, head_commit
 from feature_tree.visual import map_data, render_map
+from feature_tree import lanes as lane_reader
 
 
 SERVER_INSTRUCTIONS = """
@@ -39,6 +41,7 @@ Feature Tree records what has converged, so agents don't have to rediscover it.
 - `.feat-tree/map.html` is a visual map for the user, rewritten on every change. `map` returns its path; open it in a browser when the user wants to see the map.
 - `get_feature` and search say when an entry may be stale (a file missing, a symbol not found, or files changed since the entry was written) and when its code is only on other branches. After confirming an entry still matches the code, call `update_feature(id, checked=True)`.
 - Every git worktree of a repository shares the main checkout's map, and paths are stored relative to the project, so agents in different worktrees write to one map.
+- Who is changing what is read from git, not recorded: `lanes` shows each worktree's branch, its latest commit and the features its changed files belong to, and flags features changed in more than one lane. `get_feature` and search show the lanes changing an entry. Check before starting work that might overlap another lane.
 
 ## Projects without a feature tree
 
@@ -158,6 +161,29 @@ def _symbols(symbols: list | None) -> list | None:
             sym = {**sym, "location": repo.project_relative(sym["location"], session_dir())}
         result.append(sym)
     return result
+
+
+LANES_TTL = 20  # seconds between reads of the worktrees
+_lanes_cache: dict = {"at": 0.0, "dir": None, "lanes": []}
+
+
+def _lanes(db: FeatureDB | None) -> list:
+    """Lanes (other git worktrees) with the features each is changing. Read from git, not recorded."""
+    folder = str(session_dir())
+    if _lanes_cache["dir"] != folder or time.time() - _lanes_cache["at"] > LANES_TTL:
+        _lanes_cache.update(at=time.time(), dir=folder, lanes=lane_reader.read_lanes(folder))
+    features = [dict(r) for r in db.conn.execute("SELECT id, status, files, code_symbols FROM features")] if db else []
+    return lane_reader.attach_features(_lanes_cache["lanes"], features)
+
+
+def _lane_line(found: list, feature_id: str) -> str | None:
+    now = time.time()
+    in_progress, parked, _ = lane_reader.sort_out(found, now)
+    parts = []
+    for lane in lane_reader.changing(found, feature_id):
+        when = lane_reader.ago(now - lane.last_active) if lane.last_active else "no activity"
+        parts.append(f"{lane.branch} ({'parked, ' if lane in parked else ''}last active {when})")
+    return "Being changed in: " + ", ".join(parts) if parts else None
 
 
 CODE_FIELDS = {"files", "code_symbols"}
@@ -323,7 +349,7 @@ def regenerate_markdown():
 def write_map(db: FeatureDB) -> Path:
     """Write .feat-tree/map.html. Written to a temporary file first, so a browser never reads half."""
     path = get_feat_tree_dir() / "map.html"
-    data = map_data(db, _checker(), get_project_root().name, link_path=_link_path)
+    data = map_data(db, _checker(), get_project_root().name, link_path=_link_path, lanes=_lanes(db))
     tmp = path.with_suffix(".html.tmp")
     tmp.write_text(render_map(data), encoding="utf-8")
     tmp.replace(path)
@@ -391,6 +417,9 @@ def search_features(query: str) -> str:
         # Load features and trim to essential fields
         trimmed = []
         checker = _checker()
+        found_lanes = _lanes(db)
+        tracks = {l.base for l in found_lanes}
+        recent = [l for l in lane_reader.sort_out(found_lanes, time.time())[0] if l.branch not in tracks]
         for fid in merged_ids[:10]:
             r = db.get_feature(fid)
             if r:
@@ -408,6 +437,9 @@ def search_features(query: str) -> str:
                     item["may_be_stale"] = "; ".join(problems)
                 if elsewhere:
                     item["not_in_this_checkout"] = "; ".join(elsewhere)
+                changing = [l.branch for l in recent if fid in l.features]
+                if changing:
+                    item["changing_in"] = changing
                 trimmed.append(item)
 
         return _search_notes(db, "features", semantic_error) + json.dumps(trimmed, ensure_ascii=False)
@@ -615,6 +647,9 @@ def get_feature(id: str) -> str:
             lines.append("Symbols: none")
 
         lines.extend(_freshness_lines(f, _checker()))
+        lane_line = _lane_line(_lanes(db), f["id"])
+        if lane_line:
+            lines.append(lane_line)
         lines.extend(_link_lines(f))
 
         lines.append("")
@@ -1066,6 +1101,21 @@ def show_map() -> str:
                            "workflows": counts["workflows"]})
     finally:
         db.close()
+
+
+@mcp.tool()
+def lanes() -> str:
+    """Which features each lane (git worktree) is changing, read from git; nothing needs to be recorded.
+
+    When: before planning or starting work that might overlap another lane, and to see who is working on what.
+    Shows tracks (branches other lanes were created from), lanes in progress with their latest commit,
+    features changed in more than one lane, parked lanes and lanes without changes."""
+    db = get_db() if tree_exists() else None
+    try:
+        return lane_reader.board(_lanes(db), time.time())
+    finally:
+        if db:
+            db.close()
 
 
 def main():

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import html
 import json
+import time
 from datetime import datetime
 
 
@@ -34,8 +35,38 @@ def _links(raw, link_path) -> list[dict]:
     return out
 
 
-def map_data(db, checker, project_name: str, link_path=None) -> dict:
-    """Everything the page needs, as plain data. link_path finds a linked file on disk."""
+def _lane_data(found: list, now: float) -> tuple[list[dict], dict]:
+    """Lanes as plain data, with their state, and features changed in more than one lane."""
+    if not found:
+        return [], {}
+    from feature_tree import lanes as lane_reader
+    in_progress, parked, _ = lane_reader.sort_out(found, now)
+    bases = {l.base for l in found}
+    out = []
+    for lane in found:
+        if lane.branch in bases and lane.active:
+            state = "track"
+        elif lane in in_progress:
+            state = "in progress"
+        elif lane in parked:
+            state = "parked"
+        else:
+            state = "no changes"
+        out.append({
+            "branch": lane.branch, "base": lane.base, "commits": lane.commits,
+            "lastActive": lane.last_active, "subject": lane.last_subject,
+            "features": lane.features, "unmapped": len(lane.unmapped), "state": state,
+            "children": sum(1 for l in found if l.base == lane.branch),
+        })
+    clashes = lane_reader.collisions([l for l in in_progress if l.branch not in bases])
+    return out, clashes
+
+
+def map_data(db, checker, project_name: str, link_path=None, lanes=None) -> dict:
+    """Everything the page needs, as plain data.
+
+    link_path finds a linked file on disk; lanes are the git worktrees read by lanes.py.
+    """
     features = [dict(r) for r in db.conn.execute("SELECT * FROM features ORDER BY id")]
     workflows = [dict(r) for r in db.conn.execute("SELECT * FROM workflows ORDER BY id")]
 
@@ -86,11 +117,14 @@ def map_data(db, checker, project_name: str, link_path=None) -> dict:
         "links": _links(w.get("links"), link_path),
     } for w in workflows]
 
+    lane_list, clashes = _lane_data(lanes or [], time.time())
     return {
         "project": project_name,
         "generated": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "features": out_features,
         "journeys": out_journeys,
+        "lanes": lane_list,
+        "clashes": clashes,
     }
 
 
@@ -172,6 +206,26 @@ header .summary strong { color: var(--stale); font-weight: 600; }
 .glyph.interchange { width: 22px; border-radius: 7px; }
 .glyph.stale { box-shadow: 0 0 0 3px var(--paper), 0 0 0 5px var(--stale); }
 .glyph.unfinished { border-style: dashed; }
+.glyph.changing::before {
+  content: ""; position: absolute; top: -6px; right: -6px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--ink); border: 2px solid var(--paper);
+}
+
+/* Lanes */
+.lanes-note { color: var(--ink-2); margin: 0 0 20px; max-width: 70ch; }
+.clash-note { border-left: 4px solid var(--stale); background: #FFF6E5; padding: 10px 14px; margin: 0 0 28px; max-width: 80ch; }
+.clash-note button { border: 0; background: none; padding: 0; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.track-row { margin: 0 0 32px; padding: 0 0 20px; border-bottom: 1px solid var(--hair); }
+.track-row h2, .lane h2, .parked h2 { margin: 0; font-size: 19px; font-weight: 700; }
+.track-row p, .lane p { margin: 4px 0 0; color: var(--ink-2); }
+.lanes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 36px 40px; margin-bottom: 40px; }
+.lane .subject { color: var(--ink); font-style: italic; margin: 8px 0 12px; }
+.lane ul, .track-row ul, .parked ul { list-style: none; margin: 10px 0 0; padding: 0; border-top: 1px solid var(--hair); }
+.chip.clash { box-shadow: inset 4px 0 0 var(--stale); padding-left: 12px; }
+details summary { cursor: pointer; color: var(--ink-2); margin-top: 8px; }
+.parked { margin: 0 0 24px; }
+.parked > p { color: var(--ink-2); margin: 4px 0 8px; }
+.lanes-view .glyph.changing::before { display: none; }
 
 /* Journeys as lines */
 .journey { margin: 0 0 40px; }
@@ -302,6 +356,7 @@ footer.legend .line-sample.planned {
       <div class="switch" role="group" aria-label="View">
         <button type="button" data-view="journeys">Journeys</button>
         <button type="button" data-view="features">Features</button>
+        <button type="button" data-view="lanes" id="lanes-button">Lanes</button>
       </div>
       <div class="switch" role="group" aria-label="Group features" id="grouping">
         <button type="button" data-group="category">By category</button>
@@ -318,6 +373,7 @@ footer.legend .line-sample.planned {
       <span><i class="glyph unfinished"></i>Unfinished work</span>
       <span><i class="glyph archived"></i>Archived</span>
       <span><i class="glyph active interchange"></i>On several journeys</span>
+      <span><i class="glyph active changing"></i>Being changed in a lane</span>
       <span><i class="line-sample planned"></i>Not built yet</span>
       <span id="generated"></span>
     </footer>
@@ -342,6 +398,21 @@ footer.legend .line-sample.planned {
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
   const visible = f => state.archived || f.status !== "archived";
+  const lanes = D.lanes || [];
+  const clashes = D.clashes || {};
+  const changingIn = new Map();
+  for (const l of lanes) if (l.state === "in progress") for (const id of l.features) {
+    if (!changingIn.has(id)) changingIn.set(id, []);
+    changingIn.get(id).push(l);
+  }
+  const ago = t => {
+    if (!t) return "no activity";
+    const s = Date.now() / 1000 - t;
+    if (s < 90) return "just now";
+    if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+    if (s < 48 * 3600) return `${Math.floor(s / 3600)} h ago`;
+    return `${Math.floor(s / 86400)} days ago`;
+  };
 
   function saveState() {
     const p = new URLSearchParams({ view: state.view, group: state.group });
@@ -356,6 +427,7 @@ footer.legend .line-sample.planned {
     if (f.stale && f.stale.length) c.push("stale");
     if (f.unfinished) c.push("unfinished");
     if (f.journeys && f.journeys.length > 1) c.push("interchange");
+    if (changingIn.has(f.id)) c.push("changing");
     return c.join(" ");
   }
 
@@ -470,6 +542,39 @@ footer.legend .line-sample.planned {
     return html ? `<div class="groups">${html}</div>` : `<p class="empty">Nothing matches “${esc(state.q)}”.</p>`;
   }
 
+  function renderLanes() {
+    if (!lanes.length) return `<p class="empty">No lanes. Lanes are the repository's other git worktrees; when there are some, this view shows which features each one is changing.</p>`;
+    const chips = (ids) => ids.map(id => byId.get(id)).filter(Boolean)
+      .map(f => chip(f, clashes[f.id] ? "clash" : "")).join("");
+    const commits = n => plural(n, "commit");
+    let out = `<p class="lanes-note">Read from git when the map was last written (${esc(D.generated)}). Nothing here is recorded by agents. Ask Claude for the map again to see newer changes.</p>`;
+    const clashIds = Object.keys(clashes);
+    if (clashIds.length) {
+      out += `<p class="clash-note">Changed in more than one lane: ${clashIds.map(id =>
+        `<button type="button" data-feature="${esc(id)}">${esc(byId.get(id) ? byId.get(id).name : id)}</button> (${esc(clashes[id].join(", "))})`).join("; ")}.</p>`;
+    }
+    for (const t of lanes.filter(l => l.state === "track")) {
+      out += `<section class="track-row"><h2>${esc(t.branch)}</h2>
+        <p>Track, from ${esc(t.base)}. ${commits(t.commits)}, last active ${ago(t.lastActive)}. ${plural(t.features.length, "feature")} changed since ${esc(t.base)}; ${plural(t.children, "lane")} created from it.</p>
+        ${t.features.length ? `<details><summary>Show the features</summary><ul>${chips(t.features)}</ul></details>` : ""}</section>`;
+    }
+    const active = lanes.filter(l => l.state === "in progress");
+    out += active.length ? `<div class="lanes-grid">${active.map(l => `<section class="lane"><h2>${esc(l.branch)}</h2>
+        <p>From ${esc(l.base)}. ${commits(l.commits)}, last active ${ago(l.lastActive)}.</p>
+        ${l.subject ? `<p class="subject">“${esc(l.subject)}”</p>` : ""}
+        <ul>${chips(l.features)}</ul>
+        ${l.unmapped ? `<p>${plural(l.unmapped, "changed file")} not in the tree.</p>` : ""}</section>`).join("")}</div>`
+      : `<p class="empty">No lane has changed anything in the last 24 hours.</p>`;
+    const parked = lanes.filter(l => l.state === "parked");
+    if (parked.length) {
+      out += `<section class="parked"><h2>Parked</h2><p>Changes not merged, and nothing in the last 24 hours.</p>
+        ${parked.map(l => `<details><summary>${esc(l.branch)}, from ${esc(l.base)}: ${plural(l.features.length, "feature")}, last active ${ago(l.lastActive)}</summary><ul>${chips(l.features)}</ul></details>`).join("")}</section>`;
+    }
+    const idle = lanes.filter(l => l.state === "no changes");
+    if (idle.length) out += `<p class="lanes-note">No changes: ${esc(idle.map(l => l.branch).join(", "))}.</p>`;
+    return `<div class="lanes-view">${out}</div>`;
+  }
+
   function list(items, render) {
     return items.length ? `<div class="links"><ul style="list-style:none;margin:0;padding:0">${items.map(render).join("")}</ul></div>` : "<p>None</p>";
   }
@@ -508,6 +613,7 @@ footer.legend .line-sample.planned {
         ${f.stale.length ? `<p class="warn">May be stale: ${esc(f.stale.join("; "))}.</p>` : ""}
         ${f.elsewhere.length ? `<p class="message">Not in this checkout yet, ${esc(f.elsewhere.join("; "))}.</p>` : ""}
         ${f.message ? `<p class="message">Note for whoever works on it next: ${esc(f.message)}</p>` : ""}
+        ${changingIn.has(f.id) ? `<p class="message">Being changed in ${esc(changingIn.get(f.id).map(l => `${l.branch} (last active ${ago(l.lastActive)})`).join(", "))}.</p>` : ""}
         ${f.description ? `<p>${esc(f.description)}</p>` : ""}
         ${f.notes ? `<h3>How it works</h3><p>${esc(f.notes)}</p>` : ""}
         ${linkList(f.links)}
@@ -540,7 +646,9 @@ footer.legend .line-sample.planned {
     document.getElementById("grouping").classList.toggle("hidden", state.view !== "features");
     document.getElementById("search").value = state.q;
     document.getElementById("archived").checked = state.archived;
-    document.getElementById("view").innerHTML = state.view === "journeys" ? renderJourneys() : renderFeatures();
+    document.getElementById("lanes-button").classList.toggle("hidden", !lanes.length);
+    document.getElementById("view").innerHTML =
+      state.view === "journeys" ? renderJourneys() : state.view === "lanes" ? renderLanes() : renderFeatures();
     renderPanel();
     saveState();
   }
