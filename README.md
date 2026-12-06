@@ -35,6 +35,8 @@ Projects are now built by many agents at once: designers prototyping three direc
 - When an implementation run is done and its checks pass, the agent records the files, symbols and dependencies, and the entry becomes `active`.
 - Prototypes, design alternatives and work in progress are not recorded. That search changes too fast; it lives in the conversation and the briefs.
 
+[docs/logging-scope.md](docs/logging-scope.md) spells this out with a worked example of one round of parallel work.
+
 Many agents can write at once. All worktrees of a repository share the main checkout's map, list fields can be added to without overwriting each other, and `index` writes a whole batch in one call. Each entry says when it may no longer match the code, and when its code is only on another branch.
 
 ## How It Works
