@@ -8,10 +8,22 @@
   "license": "MIT",
   "keywords": ["mcp", "features", "documentation", "project-management"],
   "repository": "https://github.com/Nothflare/feature-tree",
+  "userConfig": {
+    "embedding_api_key": {
+      "type": "string",
+      "title": "Embedding API key",
+      "description": "OpenRouter API key for semantic search. Leave empty to use keyword search only.",
+      "sensitive": true,
+      "default": ""
+    }
+  },
   "mcpServers": {
     "feature-tree": {
       "command": "uv",
-      "args": ["run", "--directory", "${CLAUDE_PLUGIN_ROOT}", "feature-tree"]
+      "args": ["run", "--directory", "${CLAUDE_PLUGIN_ROOT}", "feature-tree"],
+      "env": {
+        "FT_PLUGIN_EMBEDDING_API_KEY": "${user_config.embedding_api_key}"
+      }
     }
   }
 }

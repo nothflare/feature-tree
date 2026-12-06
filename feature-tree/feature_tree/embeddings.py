@@ -216,18 +216,32 @@ def _check_chroma_available() -> bool:
     return _chroma_available
 
 
+def _get_api_key() -> str:
+    """The embedding API key, or "" when none is set.
+
+    FT_EMBEDDING_API_KEY from the user's environment wins. Otherwise the plugin
+    setting is used, which plugin.json passes in as FT_PLUGIN_EMBEDDING_API_KEY.
+    A value still starting with "${" is a placeholder Claude Code didn't fill in.
+    """
+    for name in ("FT_EMBEDDING_API_KEY", "FT_PLUGIN_EMBEDDING_API_KEY"):
+        value = os.environ.get(name, "").strip()
+        if value and not value.startswith("${"):
+            return value
+    return ""
+
+
 def get_embedding_config() -> dict:
     """Get embedding configuration from environment or defaults.
 
     Environment variables:
     - FT_EMBEDDING_ENDPOINT: OpenRouter API endpoint (default: https://openrouter.ai/api/v1/embeddings)
     - FT_EMBEDDING_MODEL: Model to use (default: openai/text-embedding-3-small)
-    - FT_EMBEDDING_API_KEY: API key for OpenRouter
+    - FT_EMBEDDING_API_KEY: API key for OpenRouter (or the plugin's embedding_api_key setting)
     """
     return {
         "endpoint": os.environ.get("FT_EMBEDDING_ENDPOINT", "https://openrouter.ai/api/v1/embeddings"),
         "model": os.environ.get("FT_EMBEDDING_MODEL", "openai/text-embedding-3-small"),
-        "api_key": os.environ.get("FT_EMBEDDING_API_KEY", ""),
+        "api_key": _get_api_key(),
     }
 
 

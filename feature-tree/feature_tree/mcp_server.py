@@ -168,6 +168,16 @@ def regenerate_markdown():
     db.close()
 
 
+def _keyword_only_note() -> str:
+    """A first line for search results when semantic search is off, else ""."""
+    if embeddings.get_embedding_config().get("api_key"):
+        return ""
+    return (
+        "Keyword matches only: semantic search is off because no embedding API key is set. "
+        "The user can set one with /plugin configure feature-tree@feature-tree.\n"
+    )
+
+
 @mcp.tool()
 def resync_fts() -> str:
     """Rebuild FTS search index. Use if file/symbol search returns empty results."""
@@ -223,7 +233,7 @@ def search_features(query: str) -> str:
                     item["confidence"] = r["confidence"]
                 trimmed.append(item)
 
-        return json.dumps(trimmed)
+        return _keyword_only_note() + json.dumps(trimmed)
     finally:
         db.close()
 
@@ -502,7 +512,7 @@ def search_workflows(query: str) -> str:
                     item["confidence"] = r["confidence"]
                 trimmed.append(item)
 
-        return json.dumps(trimmed)
+        return _keyword_only_note() + json.dumps(trimmed)
     finally:
         db.close()
 
