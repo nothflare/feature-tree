@@ -505,8 +505,8 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
   function symFor(f) {
     return `<i class="sym${f.status === "planned" ? " ring" : ""}${f.status === "archived" ? " grey" : ""}"></i>`;
   }
-  function navRow(focus, sym, text, n, extra = "") {
-    return `<button type="button" class="row${S.focus === focus && !S.q ? " on" : ""} ${extra}" data-focus="${esc(focus)}">${sym}<span class="t">${text}</span>${n}</button>`;
+  function navRow(focus, sym, text, n, extra = "", title = "") {
+    return `<button type="button" class="row${S.focus === focus && !S.q ? " on" : ""} ${extra}" data-focus="${esc(focus)}"${title ? ` title="${esc(title)}"` : ""}>${sym}<span class="t">${text}</span>${n}</button>`;
   }
   let navWasSearch = false;
   function renderNav() {
@@ -540,7 +540,7 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
       h += js.map(j => {
         const p = plannedIn(j);
         return navRow("j:" + j.id, `<i class="sym line${j.status === "planned" || p ? " planned" : ""}"></i>`, esc(j.name),
-          p ? `<span class="n">${p} to build</span>` : "");
+          p ? `<span class="n">${p} to build</span>` : "", "", j.name);
       }).join("");
     }
     return h;
@@ -677,6 +677,8 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
       const f = byId.get(S.sel);
       const me = centerOf(f.id);
       if (me) {
+        const fr = $("field");
+        if (me.y < fr.scrollTop + 20 || me.y > fr.scrollTop + fr.clientHeight - 20) fr.scrollTo({ top: Math.max(0, me.y - fr.clientHeight / 3), behavior: document.body.classList.contains("ready") ? "smooth" : "auto" });
         ring.style.transform = `translate(${me.x}px, ${me.y}px)`;
         ring.classList.add("show");
         if (!named || f.uses.length + f.usedBy.length <= 40) {
@@ -912,7 +914,7 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     if (S.sel && byId.has(S.sel) && !isCategoryRoot(S.sel)) { body = featurePage(byId.get(S.sel)); key = "f:" + S.sel; }
     else if (S.sel && isCategoryRoot(S.sel)) { body = categoryPage(catOf(S.sel)); key = "c:" + S.sel; }
     else if (S.q && results[active]) { body = featurePage(results[active]); key = "p:" + results[active].id; peek = true; }
-    else if (hover && byId.has(hover)) { body = featurePage(byId.get(hover)); key = "p:" + hover; peek = true; }
+    else if (hover && !S.focus && byId.has(hover)) { body = featurePage(byId.get(hover)); key = "p:" + hover; peek = true; }
     else if (S.focus && (body = focusPage())) key = "focus:" + S.focus;
     else { body = overviewPage(); key = "home"; }
     let bar = "";
@@ -924,8 +926,9 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     }
     const dir = renderReader.dir || "";
     renderReader.dir = "";
-    reader.innerHTML = `<div class="page${key !== lastPage && lastPage ? " enter" : ""}${dir === "back" ? " back" : ""}${peek ? " peek" : ""}">${bar}${body}</div>`;
-    if (key !== lastPage && !peek) reader.scrollTop = 0;
+    const fromPeek = lastPage === "p:" + key.slice(2);
+    reader.innerHTML = `<div class="page${key !== lastPage && lastPage && !fromPeek ? " enter" : ""}${dir === "back" ? " back" : ""}${peek ? " peek" : ""}">${bar}${body}</div>`;
+    if (key !== lastPage && !peek && !fromPeek) reader.scrollTop = 0;
     lastPage = key;
   }
   function labelOf(st) {
@@ -957,6 +960,7 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
   document.addEventListener("click", e => {
     const t = e.target.closest("[data-f],[data-focus],[data-cat],[data-more],[data-back],[data-close],[data-unsel]");
     if (!t) {
+      if (e.target.closest("#field") && hover && !S.sel && !S.focus) { hover = ""; renderReader(); return; }
       if (e.target.closest("#field") && (S.sel || S.focus)) {
         trail = [];
         if (S.sel) S.sel = ""; else S.focus = "";
@@ -966,6 +970,7 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
       return;
     }
     if (t.dataset.more) { expanded.add(t.dataset.more); renderReader(); return; }
+    hover = "";
     if (t.hasAttribute("data-back")) {
       const prev = trail.pop();
       Object.assign(S, prev); expanded.clear(); renderReader.dir = "back"; render(); return;
@@ -995,10 +1000,7 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     showTag(t.dataset.f);
     if (!S.sel && !S.focus && !S.q && hover !== t.dataset.f) { hover = t.dataset.f; renderReader(); }
   });
-  field.addEventListener("mouseleave", () => {
-    $("tag").classList.remove("show");
-    if (hover) { hover = ""; renderReader(); }
-  });
+  field.addEventListener("mouseleave", () => $("tag").classList.remove("show"));
   field.addEventListener("mouseout", e => { if (!e.relatedTarget || !e.relatedTarget.closest || !e.relatedTarget.closest(".d")) $("tag").classList.remove("show"); });
   $("reader").addEventListener("mouseover", e => {
     const t = e.target.closest("[data-f]");
@@ -1037,6 +1039,7 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     if (e.key === "Escape") {
       if (S.sel) { trail = []; S.sel = ""; renderReader.dir = "back"; render(); }
       else if (S.focus) { S.focus = ""; renderReader.dir = "back"; render(); }
+      else if (hover) { hover = ""; renderReader(); }
       return;
     }
     if ((e.key === "/" && !e.metaKey) || (e.key === "f" && e.metaKey)) { e.preventDefault(); q.focus(); q.select(); return; }
