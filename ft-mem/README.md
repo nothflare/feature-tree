@@ -48,7 +48,7 @@ Claude: [Creates handoff.md with current state]
         Safe to /clear.
 ```
 
-Next session automatically reads handoff.md and continues seamlessly.
+The next session reads handoff.md once and continues. The hook then moves the note to `memories/archive/`, so later sessions don't load an old handoff.
 
 ### /ft-mem:brainstorm-sync
 
@@ -60,7 +60,7 @@ Next session automatically reads handoff.md and continues seamlessly.
 
 ### Session Start
 
-The ft-mem hook injects `.feat-tree/memories/handoff.md`, if it exists, and lists the other memory files so Claude can read them when needed. feature-tree's own hook injects `.feat-tree/CONTEXT.md`.
+The ft-mem hook injects `.feat-tree/memories/handoff.md`, if it exists, then moves it to `memories/archive/` with a timestamp. It also lists the other memory files so Claude can read them when needed. feature-tree's own hook injects `.feat-tree/CONTEXT.md` and a summary of the feature tree.
 
 ### Before /clear
 
@@ -83,7 +83,8 @@ Claude automatically:
 .feat-tree/
 ├── CONTEXT.md              # Product context (injected by feature-tree at session start)
 └── memories/
-    ├── handoff.md          # Session handoff (auto-read on startup)
+    ├── handoff.md          # Session handoff (read once on startup, then archived)
+    ├── archive/            # Handoffs that have been read
     ├── codebase_structure.md
     ├── code_style.md
     ├── debugging_*.md

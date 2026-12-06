@@ -89,9 +89,11 @@ Jump straight to the right context. Prevents duplicates, prevents hallucination,
 # Restart Claude Code
 ```
 
+The plugins install for all your projects. In a project without a feature tree, the session-start hooks add nothing and the tools create nothing; they say the project has no feature tree and point to `/feature-tree:bootstrap` (existing code) or `/feature-tree:brainstorm` (new project). The feature tree is created the first time a feature or workflow is added.
+
 ### Semantic Search Setup (Optional)
 
-Without an API key, search falls back to keyword matching, and search results say so in their first line.
+Without an API key, search falls back to keyword matching. Search results say so in their first line, and also when semantic search fails (for example, a rejected key) or the index is still being built.
 
 Set an OpenRouter key in the plugin's settings. Claude Code keeps it in secure storage:
 
@@ -99,14 +101,16 @@ Set an OpenRouter key in the plugin's settings. Claude Code keeps it in secure s
 /plugin configure feature-tree@feature-tree
 ```
 
-Then run `/reload-plugins` or restart Claude Code.
+Then run `/reload-plugins` or restart Claude Code. Entries that were added before the key was set are embedded in the background.
+
+Each embedding model gets its own index. If you change `FT_EMBEDDING_MODEL`, the old index is deleted and every entry is embedded again with the new model.
 
 You can also set the key and the other options as environment variables, for example in the `env` block of `~/.claude/settings.json`. `FT_EMBEDDING_API_KEY` takes precedence over the plugin setting.
 
 | Env Variable | Default | Description |
 |--------------|---------|-------------|
 | `FT_EMBEDDING_API_KEY` | (plugin setting) | OpenRouter API key |
-| `FT_EMBEDDING_MODEL` | `openai/text-embedding-3-small` | Model |
+| `FT_EMBEDDING_MODEL` | `mongodb/voyage-4-large` | Model (any OpenRouter embedding model) |
 | `FT_EMBEDDING_ENDPOINT` | `https://openrouter.ai/api/v1/embeddings` | Endpoint |
 
 ## MCP Tools
@@ -125,13 +129,13 @@ You can also set the key and the other options as environment variables, for exa
 | `get_feature(id)` | Files, symbols, dependencies, what depends on this |
 | `get_workflow(id)` | Steps, purpose, which features are ready vs blocked |
 
-### Create/Update (use AFTER implementing)
+### Create/Update
 
 | Tool | Purpose |
 |------|---------|
-| `add_feature(...)` | Create new feature |
+| `add_feature(...)` | Create a feature: `planned` when a design is approved, or after building something new |
 | `update_feature(...)` | Update files, symbols, notes after implementing |
-| `add_workflow(...)` | Create new workflow |
+| `add_workflow(...)` | Create a workflow, after the features it depends on |
 | `update_workflow(...)` | Update steps, dependencies |
 | `delete_feature(id)` | Archive (active) or delete (planned) |
 | `delete_workflow(id)` | Archive (active) or delete (planned) |
@@ -142,8 +146,9 @@ You can also set the key and the other options as environment variables, for exa
 
 ### Simple Rule
 
-- **Search BEFORE implementing** (always)
-- **Create/update AFTER implementing** (when you know actual files, symbols)
+- **Search before implementing**
+- **Add planned features, then workflows, when a design is approved**
+- **Record files and symbols after implementing**
 
 ### Status
 
@@ -155,9 +160,9 @@ Status tells you what you CAN DO with something:
 | `active` | Implemented, working | Safe to use |
 | `archived` | Deprecated/removed | Update things depending on it |
 
-### being_modified (for handoff only)
+### being_modified
 
-Only set when handing off mid-task:
+Marks unfinished work, so the next session or agent knows to continue it. The session-start hook lists these features. Set it back to `none` when the work is done.
 
 | Value | When |
 |-------|------|
@@ -235,7 +240,8 @@ Feature Tree is the shared memory between agents. No custom state management nee
 ├── WORKFLOWS.md     # Auto-generated
 ├── CONTEXT.md       # Product context
 ├── memories/        # Cross-session context
-│   ├── handoff.md
+│   ├── handoff.md   # Loaded once by the next session, then moved to archive/
+│   ├── archive/
 │   ├── user.md
 │   ├── scope.md
 │   └── decisions.md

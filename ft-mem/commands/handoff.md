@@ -56,5 +56,5 @@ update_feature(id="AUTH.session", being_modified="building")
 
 ```
 Handoff written to .feat-tree/memories/handoff.md
-Safe to /clear.
+Safe to /clear. The next session reads it once, then it moves to memories/archive/.
 ```
