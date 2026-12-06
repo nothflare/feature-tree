@@ -403,7 +403,8 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
   .ready .selring, .ready .d::after { transition: none !important; }
   .ready .page.enter { animation: none !important; }
 }
-@media (max-width: 1100px) { .app { grid-template-columns: 220px minmax(0, 1fr) 340px; } }
+@media (max-width: 1360px) { .app { grid-template-columns: 232px minmax(0, 1fr) 352px; } .page { padding: 20px 24px 40px; } }
+@media (max-width: 1100px) { .app { grid-template-columns: 210px minmax(0, 1fr) 320px; } }
 </style>
 </head>
 <body>
@@ -528,7 +529,7 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
         }
         const sub = l.state === "track"
           ? `track, ${plural(l.features.length, "feature")} since ${esc(l.base)}`
-          : `${plural(l.features.length, "feature")}, ${ago(l.lastActive)}${c ? `, <span style="color:var(--red)">${c} shared</span>` : ""}`;
+          : `${plural(l.features.length, "feature")}, ${c ? `<span style="color:var(--red)">${c} shared</span>` : ago(l.lastActive)}`;
         return navRow("l:" + l.branch, `<i class="sym ${l.state === "track" ? "ring" : "green"}"></i>`,
           `${esc(l.branch)}<span class="sub">${sub}</span>`, "", "two");
       }).join("");
