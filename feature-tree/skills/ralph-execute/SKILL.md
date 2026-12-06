@@ -85,22 +85,22 @@ generate_final_report()
 
 ## Spawning Subagents
 
-Use the Task tool:
+Use the Agent tool. Plugin agents are named with the plugin prefix:
 
 ```
-Task(
-    subagent_type="implementer",
+Agent(
+    subagent_type="feature-tree:implementer",
     prompt="feature_id: AUTH.login\nhandoff_file: (if any)\nfailure_file: (if any)"
 )
 
-Task(
-    subagent_type="tester",
+Agent(
+    subagent_type="feature-tree:tester",
     model="sonnet",  # cheaper for mechanical work
     prompt="feature_id: AUTH.login\ntest_spec_file: .feat-tree/ralph/test-spec/AUTH.login.md"
 )
 
-Task(
-    subagent_type="reviewer",
+Agent(
+    subagent_type="feature-tree:reviewer",
     prompt="feature_id: AUTH.login"
 )
 ```

@@ -36,14 +36,12 @@ I found these potential modules:
 Add, remove, or rename any? [Enter to confirm]
 ```
 
-Log module detection: `bootstrap_log("Proposed modules: auth, payments, users, utils", "MODULE_DETECT")`
-
 ### Step 1.2: Parallel Subagent Dispatch
 
 For each confirmed module, spawn an Explore subagent with Feature Tree context:
 
 ```python
-Task(
+Agent(
     subagent_type="Explore",
     prompt=f"""
 ## Context: Feature Tree Bootstrap
@@ -135,10 +133,12 @@ add_feature(
 update_feature(
     id="AUTH.login",
     files=["src/auth/login.ts", "src/auth/session.ts"],
-    code_symbols=["handleLogin", "createSession", "validateCredentials"]
+    code_symbols=[
+        {"name": "handleLogin", "location": "src/auth/login.ts"},
+        {"name": "createSession", "location": "src/auth/session.ts"},
+        {"name": "validateCredentials", "location": "src/auth/login.ts"},
+    ]
 )
-
-bootstrap_log("Created AUTH.login (MEDIUM)", "FEATURE_CREATE")
 ```
 
 ### Step 1.5: User Checkpoint
@@ -197,7 +197,7 @@ Add any entry points I missed? [Enter to confirm]
 For each starting point, spawn subagent:
 
 ```python
-Task(
+Agent(
     subagent_type="Explore",
     prompt=f"""
 ## Context: Feature Tree Workflow Tracing
@@ -270,8 +270,6 @@ graph TD
     C --> D[User logged in]
 """
 )
-
-bootstrap_log("Created AUTH.login_flow (MEDIUM)", "WORKFLOW_CREATE")
 ```
 
 **Synthesis rules:**
@@ -324,4 +322,3 @@ If yes: Create parent workflows with child flows.
 - **Confidence is honest**: LOW means uncertain — that's okay, refine later
 - **User guides process**: Always checkpoint with user before major actions
 - **Iterative**: Can run again to discover more features/workflows
-- **Log everything**: Use bootstrap_log() for audit trail
