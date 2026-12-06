@@ -1,6 +1,6 @@
 ---
 name: tester
-description: Runs real tests from spec and reports actual results. Part of the Ralph subagent execution system.
+description: "Runs the real tests from a Feature Tree test spec and reports actual results. Only for /feature-tree:ralph-execute."
 model: sonnet
 ---
 

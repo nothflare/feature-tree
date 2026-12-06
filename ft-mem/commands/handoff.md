@@ -1,5 +1,5 @@
 ---
-description: Use before /clear to save session context for seamless handoff to next session
+description: "Before /clear in a project that uses Feature Tree, save where the work stands to .feat-tree/memories/handoff.md so the next session can continue."
 ---
 
 # Session Handoff

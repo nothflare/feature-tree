@@ -1,6 +1,6 @@
 ---
 name: brainstorm-sync
-description: Capture brainstorm discoveries that aren't in the plan — the thinking that makes this project unique
+description: "After /feature-tree:brainstorm, save the thinking that didn't make it into the plan (who the user is, what was ruled out, risks, design decisions) to .feat-tree/memories/."
 ---
 
 # Brainstorm Sync

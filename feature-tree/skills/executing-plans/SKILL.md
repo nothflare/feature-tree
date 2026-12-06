@@ -1,6 +1,6 @@
 ---
 name: executing-plans
-description: "Execute implementation plans one commit at a time. Follow the order from brainstorm, implement, test REAL, commit."
+description: "Carry out a /feature-tree:brainstorm plan one commit at a time, testing for real. Use when such a plan is ready."
 ---
 
 # Executing Plans

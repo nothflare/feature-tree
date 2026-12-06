@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Reviews code for quality, security, and design alignment. Part of the Ralph subagent execution system.
+description: "Reviews one implemented Feature Tree feature for quality, security and design. Only for /feature-tree:ralph-execute."
 model: opus
 ---
 

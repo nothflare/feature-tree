@@ -1,6 +1,6 @@
 ---
 name: bootstrap
-description: Two-phase codebase analysis. Phase 1: discover features from code. Phase 2: trace workflows.
+description: "Map an existing codebase into a new Feature Tree, features first and then workflows. Use when the user asks to bootstrap Feature Tree."
 ---
 
 # Bootstrap Feature Tree

@@ -1,6 +1,6 @@
 ---
 name: brainstorm
-description: "Workflow-first design through collaborative dialogue. Use before creating features, building components, or modifying behavior."
+description: "Design a project or feature with the user, workflow first, and record it in Feature Tree. Use when asked, or before building something new in a project with a feature tree."
 ---
 
 # Feature Tree Brainstorming

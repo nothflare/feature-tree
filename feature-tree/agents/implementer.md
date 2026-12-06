@@ -1,6 +1,6 @@
 ---
 name: implementer
-description: Implements a single feature with fresh context. Part of the Ralph subagent execution system.
+description: "Implements one Feature Tree feature with fresh context. Only for /feature-tree:ralph-execute."
 model: opus
 ---
 

@@ -1,6 +1,7 @@
 ---
 name: ralph-execute
-description: Autonomous overnight execution. Orchestrate subagents to implement a plan while human sleeps.
+description: "Build a Feature Tree plan autonomously with implementer, tester and reviewer subagents. Runs for hours."
+disable-model-invocation: true
 ---
 
 # Ralph Execute

@@ -1,5 +1,5 @@
 ---
-description: "Commit changes and update the feature tree"
+description: "Commit and record the commit, files and symbols in Feature Tree. Only in projects with a feature tree."
 ---
 
 1. Stage and commit current changes with a descriptive message. Don't push.
