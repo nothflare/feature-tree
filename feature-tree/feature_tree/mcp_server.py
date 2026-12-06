@@ -187,8 +187,45 @@ def _freshness_lines(feature: dict, checker: Checker) -> list[str]:
     return [f"Checked: {found}{since}"] + lines
 
 
+def _links(links: list | None) -> list | None:
+    """Links to prototypes, plans and pictures, with paths relative to the project."""
+    if links is None:
+        return None
+    result = []
+    for link in links:
+        link = {"path": link} if isinstance(link, str) else dict(link)
+        path = link.get("path", "")
+        if path and "://" not in path:
+            link["path"] = repo.project_relative(path, session_dir())
+        result.append(link)
+    return result
+
+
+def _link_path(path: str) -> Path | None:
+    """Where a linked file is on disk: in this checkout, or else in the main checkout."""
+    if "://" in path:
+        return None
+    for base in (session_dir(), get_project_root()):
+        candidate = Path(path) if Path(path).is_absolute() else base / path
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def _link_lines(entry: dict) -> list[str]:
+    links = json.loads(entry.get("links") or "[]")
+    if not links:
+        return []
+    lines = ["Links:"]
+    for link in links:
+        missing = "" if "://" in link.get("path", "") or _link_path(link.get("path", "")) else " (not found)"
+        note = f", {link['note']}" if link.get("note") else ""
+        lines.append(f"  {link.get('kind', 'link')}: {link.get('path')}{note}{missing}")
+    return lines
+
+
 def _list_edits(edits: dict | None) -> dict | None:
-    """Apply path handling to the files and code_symbols in add or remove."""
+    """Apply path handling to the files, code_symbols and links in add or remove."""
     if not edits:
         return edits
     edits = dict(edits)
@@ -196,6 +233,8 @@ def _list_edits(edits: dict | None) -> dict | None:
         edits["files"] = _paths(edits["files"])
     if isinstance(edits.get("code_symbols"), list):
         edits["code_symbols"] = _symbols(edits["code_symbols"])
+    if isinstance(edits.get("links"), list):
+        edits["links"] = _links(edits["links"])
     return edits
 
 
@@ -284,7 +323,7 @@ def regenerate_markdown():
 def write_map(db: FeatureDB) -> Path:
     """Write .feat-tree/map.html. Written to a temporary file first, so a browser never reads half."""
     path = get_feat_tree_dir() / "map.html"
-    data = map_data(db, _checker(), get_project_root().name)
+    data = map_data(db, _checker(), get_project_root().name, link_path=_link_path)
     tmp = path.with_suffix(".html.tmp")
     tmp.write_text(render_map(data), encoding="utf-8")
     tmp.replace(path)
@@ -390,12 +429,15 @@ def add_feature(
     code_symbols: list[dict] | None = None,
     uses: list[str] | None = None,
     confidence: str | None = None,
+    links: list[dict] | None = None,
 ) -> str:
     """Create a new feature. Record what you're building.
 
     When: a design is approved (status planned), or you implemented something that has no entry yet.
     Fields: description (YC partner), technical_notes (developer), files, code_symbols, uses.
-    code_symbols format: [{"name": ..., "location": <file path>}]"""
+    code_symbols format: [{"name": ..., "location": <file path>}]
+    links: the chosen prototype, the build plan, pictures of the result, as
+    [{"kind": "prototype" | "plan" | "picture" | "doc", "path": ..., "note": ...}]"""
     db = get_db()
     try:
         if db.get_feature(id):
@@ -415,6 +457,8 @@ def add_feature(
             uses=uses, confidence=confidence,
             written_commit=head_commit(session_dir()) if (files or code_symbols) else None,
         )
+        if links:
+            db.update_feature(id, links=_links(links))
         regenerate_markdown()
 
         # Queue for background embedding (non-blocking, persistent)
@@ -444,6 +488,7 @@ def update_feature(
     uses: list[str] | None = None,
     confidence: str | None = None,
     commit_ids: list[str] | None = None,
+    links: list[dict] | None = None,
     add: dict[str, list] | None = None,
     remove: dict[str, list] | None = None,
     checked: bool = False,
@@ -451,8 +496,9 @@ def update_feature(
     """Update a feature. A list field passed directly replaces the whole list.
 
     When: AFTER implementing, to record files and symbols. To mark unfinished work, set being_modified.
-    add / remove: add items to, or remove them from, files, code_symbols, uses or commit_ids without
-    replacing the rest, e.g. add={"files": ["src/a.ts"]}. Safe when several agents update at once.
+    add / remove: add items to, or remove them from, files, code_symbols, uses, commit_ids or links
+    without replacing the rest, e.g. add={"files": ["src/a.ts"]}. Safe when several agents update at once.
+    links: [{"kind": "prototype" | "plan" | "picture" | "doc", "path": ..., "note": ...}]; links match by path.
     important_message: sticky note for next Claude session.
     checked: true after confirming the files and symbols still match the code; clears a stale mark.
     Call with just id (no other params) to retry failed embedding."""
@@ -486,6 +532,8 @@ def update_feature(
             fields["confidence"] = confidence
         if commit_ids is not None:
             fields["commit_ids"] = commit_ids
+        if links is not None:
+            fields["links"] = _links(links)
 
         if checked or _touches_code(fields, add, remove):
             fields["written_commit"] = head_commit(session_dir())
@@ -567,6 +615,7 @@ def get_feature(id: str) -> str:
             lines.append("Symbols: none")
 
         lines.extend(_freshness_lines(f, _checker()))
+        lines.extend(_link_lines(f))
 
         lines.append("")
 
@@ -698,6 +747,7 @@ def add_workflow(
     being_modified: str = "none",
     important_message: str | None = None,
     steps: list[str] | None = None,
+    links: list[dict] | None = None,
 ) -> str:
     """Create a user journey. Workflows compose features into experiences.
 
@@ -722,6 +772,8 @@ def add_workflow(
             confidence=confidence, being_modified=being_modified,
             important_message=important_message, steps=steps
         )
+        if links:
+            db.update_workflow(id, links=_links(links))
         regenerate_markdown()
 
         # Queue for background embedding (non-blocking, persistent)
@@ -774,6 +826,10 @@ def get_workflow(id: str) -> str:
                 lines.append(f"  {i}. {step}")
 
         lines.append("")
+
+        link_lines = _link_lines(w)
+        if link_lines:
+            lines.extend(link_lines + [""])
 
         # Depends on with status indicators
         features = db.get_features_for_workflow(id)
@@ -833,13 +889,14 @@ def update_workflow(
     being_modified: str | None = None,
     important_message: str | None = None,
     steps: list[str] | None = None,
+    links: list[dict] | None = None,
     add: dict[str, list] | None = None,
     remove: dict[str, list] | None = None,
 ) -> str:
     """Update a workflow. A list field passed directly replaces the whole list.
 
     When: Refining flows, updating dependencies.
-    add / remove: add items to, or remove them from, depends_on or steps without replacing the rest,
+    add / remove: add items to, or remove them from, depends_on, steps or links without replacing the rest,
     e.g. add={"depends_on": ["AUTH.totp"]}. Safe when several agents update at once.
     Call with just id (no other params) to retry failed embedding."""
     if not tree_exists():
@@ -868,6 +925,8 @@ def update_workflow(
             fields["important_message"] = important_message
         if steps is not None:
             fields["steps"] = steps
+        if links is not None:
+            fields["links"] = _links(links)
 
         # No params = retry embedding
         if not fields and not add and not remove:
@@ -880,7 +939,7 @@ def update_workflow(
             return '{"ok":true}'
 
         try:
-            updated = db.update_workflow(id, add=add, remove=remove, **fields)
+            updated = db.update_workflow(id, add=_list_edits(add), remove=_list_edits(remove), **fields)
         except ValueError as e:
             return json.dumps({"ok": False, "error": str(e)})
         regenerate_markdown()
@@ -942,9 +1001,21 @@ def index(features: list[dict] | None = None, workflows: list[dict] | None = Non
         for key in ("add", "remove"):
             if isinstance(entry.get(key), dict):
                 entry[key] = _list_edits(entry[key])
+        if isinstance(entry.get("links"), list):
+            entry["links"] = _links(entry["links"])
         if _touches_code(entry, entry.get("add"), entry.get("remove")):
             entry["written_commit"] = head
         prepared.append(entry)
+    prepared_workflows = []
+    for entry in workflows:
+        entry = dict(entry)
+        if isinstance(entry.get("links"), list):
+            entry["links"] = _links(entry["links"])
+        for key in ("add", "remove"):
+            if isinstance(entry.get(key), dict):
+                entry[key] = _list_edits(entry[key])
+        prepared_workflows.append(entry)
+    workflows = prepared_workflows
 
     db = get_db()
     try:

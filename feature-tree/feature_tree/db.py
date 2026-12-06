@@ -9,13 +9,17 @@ from pathlib import Path
 
 # List fields that update_feature and update_workflow can add to or remove from.
 LIST_FIELDS = {
-    "features": ("files", "code_symbols", "uses", "commit_ids"),
-    "workflows": ("depends_on", "steps"),
+    "features": ("files", "code_symbols", "uses", "commit_ids", "links"),
+    "workflows": ("depends_on", "steps", "links"),
 }
 
 
 def _symbol(item) -> dict:
     return {"name": item} if isinstance(item, str) else dict(item)
+
+
+def _link(item) -> dict:
+    return {"path": item} if isinstance(item, str) else dict(item)
 
 
 def merge_list(field: str, current: list, add: list | None, remove: list | None) -> list:
@@ -24,6 +28,13 @@ def merge_list(field: str, current: list, add: list | None, remove: list | None)
     code_symbols are matched by name, and also by location when one is given.
     """
     result = list(current)
+    if field == "links":
+        result = [_link(l) for l in result]
+        for item in add or []:
+            link = _link(item)
+            result = [l for l in result if l.get("path") != link.get("path")] + [link]
+        removed = {_link(item).get("path") for item in remove or []}
+        return [l for l in result if l.get("path") not in removed]
     if field == "code_symbols":
         result = [_symbol(s) for s in result]
         for item in add or []:
@@ -49,9 +60,9 @@ def merge_list(field: str, current: list, add: list | None, remove: list | None)
 INDEX_FIELDS = {
     "features": {"name", "parent_id", "description", "technical_notes", "status", "being_modified",
                  "important_message", "files", "code_symbols", "uses", "confidence", "commit_ids",
-                 "written_commit", "add", "remove"},
+                 "written_commit", "links", "add", "remove"},
     "workflows": {"name", "parent_id", "description", "purpose", "depends_on", "mermaid", "status",
-                  "confidence", "being_modified", "important_message", "steps", "add", "remove"},
+                  "confidence", "being_modified", "important_message", "steps", "links", "add", "remove"},
 }
 # Fields the add routines take directly; the rest are written right after the insert.
 ADD_FIELDS = {
@@ -175,6 +186,8 @@ class FeatureDB:
         self._migrate_add_column("features", "archived_at", "TEXT")
         self._migrate_add_column("features", "embedding_status", "TEXT")
         self._migrate_add_column("features", "written_commit", "TEXT")
+        self._migrate_add_column("features", "links", "TEXT")
+        self._migrate_add_column("workflows", "links", "TEXT")
         self._migrate_add_column("workflows", "confidence", "TEXT")
         self._migrate_add_column("workflows", "being_modified", "TEXT", default="'none'")
         self._migrate_add_column("workflows", "important_message", "TEXT")
@@ -493,7 +506,7 @@ class FeatureDB:
 
     def _write_feature(self, id: str, fields: dict, commit: bool = True) -> Optional[dict]:
         # Convert lists to JSON
-        for key in ["code_symbols", "files", "commit_ids", "uses"]:
+        for key in ["code_symbols", "files", "commit_ids", "uses", "links"]:
             if key in fields and isinstance(fields[key], list):
                 fields[key] = json.dumps(fields[key])
 
@@ -717,7 +730,7 @@ class FeatureDB:
 
     def _write_workflow(self, id: str, fields: dict, commit: bool = True) -> Optional[dict]:
         # Convert lists to JSON
-        for key in ["depends_on", "steps"]:
+        for key in ["depends_on", "steps", "links"]:
             if key in fields and isinstance(fields[key], list):
                 fields[key] = json.dumps(fields[key])
 

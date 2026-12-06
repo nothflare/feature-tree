@@ -15,8 +15,27 @@ def _load(value) -> list:
     return json.loads(value) if value else []
 
 
-def map_data(db, checker, project_name: str) -> dict:
-    """Everything the page needs, as plain data."""
+PICTURE_TYPES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")
+
+
+def _links(raw, link_path) -> list[dict]:
+    """Links with a file URL when the target exists, so the page can open or show them."""
+    out = []
+    for link in _load(raw):
+        link = {"path": link} if isinstance(link, str) else dict(link)
+        path = link.get("path", "")
+        if "://" in path:
+            link["url"] = path
+        else:
+            found = link_path(path) if link_path else None
+            link["url"] = found.resolve().as_uri() if found else None
+        link["picture"] = path.lower().endswith(PICTURE_TYPES)
+        out.append(link)
+    return out
+
+
+def map_data(db, checker, project_name: str, link_path=None) -> dict:
+    """Everything the page needs, as plain data. link_path finds a linked file on disk."""
     features = [dict(r) for r in db.conn.execute("SELECT * FROM features ORDER BY id")]
     workflows = [dict(r) for r in db.conn.execute("SELECT * FROM workflows ORDER BY id")]
 
@@ -49,6 +68,7 @@ def map_data(db, checker, project_name: str) -> dict:
             "confidence": f.get("confidence"),
             "unfinished": unfinished if unfinished not in (None, "", "none") else None,
             "message": f.get("important_message") or "",
+            "links": _links(f.get("links"), link_path),
             "stale": [],
             "elsewhere": [],
         })
@@ -63,6 +83,7 @@ def map_data(db, checker, project_name: str) -> dict:
         "purpose": w.get("purpose") or "",
         "steps": _load(w.get("steps")),
         "features": _load(w.get("depends_on")),
+        "links": _links(w.get("links"), link_path),
     } for w in workflows]
 
     return {
@@ -234,6 +255,13 @@ header .summary strong { color: var(--stale); font-weight: 600; }
 .panel ul.code li { overflow-wrap: anywhere; }
 .panel ul.code .where { color: var(--ink-2); }
 .panel ol { margin: 0; padding-left: 22px; }
+.panel .linked { margin: 0 0 14px; }
+.panel .linked a { color: var(--ink); text-underline-offset: 3px; }
+.panel .linked .kind { color: var(--ink-2); }
+.panel .linked img {
+  display: block; max-width: 100%; max-height: 260px; margin: 6px 0 4px;
+  border: 1px solid var(--hair); border-radius: 6px; background: var(--paper);
+}
 .panel .links { display: flex; flex-direction: column; }
 .panel .links .chip { padding: 7px 2px; }
 
@@ -459,6 +487,16 @@ footer.legend .line-sample.planned {
       <span class="text"><span class="label">${esc(j.name)}</span><span class="id">${esc(j.id)}</span></span></button></li>`;
   }
 
+  function linkList(links) {
+    if (!links.length) return "";
+    return `<h3>Links</h3>` + links.map(l => {
+      const kind = `<span class="kind">${esc(l.kind || "link")}${l.note ? `, ${esc(l.note)}` : ""}</span>`;
+      if (!l.url) return `<p class="linked">${kind}<br>${esc(l.path)} (not found)</p>`;
+      const img = l.picture ? `<a href="${esc(l.url)}"><img src="${esc(l.url)}" alt="${esc((l.kind || "picture") + ": " + l.path)}" loading="lazy"></a>` : "";
+      return `<p class="linked">${kind}${img}${img ? "" : "<br>"}<a href="${esc(l.url)}">${esc(l.path)}</a></p>`;
+    }).join("");
+  }
+
   function renderPanel() {
     const panel = document.getElementById("panel");
     const [kind, id] = state.sel ? [state.sel.slice(0, 1), state.sel.slice(2)] : [];
@@ -472,6 +510,7 @@ footer.legend .line-sample.planned {
         ${f.message ? `<p class="message">Note for whoever works on it next: ${esc(f.message)}</p>` : ""}
         ${f.description ? `<p>${esc(f.description)}</p>` : ""}
         ${f.notes ? `<h3>How it works</h3><p>${esc(f.notes)}</p>` : ""}
+        ${linkList(f.links)}
         <h3>Files</h3>${f.files.length ? `<ul class="code">${f.files.map(p => `<li>${esc(p)}</li>`).join("")}</ul>` : "<p>None recorded</p>"}
         ${f.symbols.length ? `<h3>Code symbols</h3><ul class="code">${f.symbols.map(s => `<li>${esc(s.name)}${s.location ? ` <span class="where">in ${esc(s.location)}</span>` : ""}</li>`).join("")}</ul>` : ""}
         <h3>Uses</h3>${list(f.uses, featureLink)}
@@ -485,6 +524,7 @@ footer.legend .line-sample.planned {
         ${j.description ? `<p>${esc(j.description)}</p>` : ""}
         ${j.purpose ? `<h3>Why it exists</h3><p>${esc(j.purpose)}</p>` : ""}
         ${j.steps.length ? `<h3>How it goes</h3><ol>${j.steps.map(s => `<li>${esc(s)}</li>`).join("")}</ol>` : ""}
+        ${linkList(j.links)}
         <h3>Features, in order</h3>${list(j.features, featureLink)}`;
     } else {
       panel.hidden = true;
