@@ -164,13 +164,26 @@ def _snippet(text: str, limit: int = 150) -> str:
     return text if len(text) <= limit else text[:limit].rstrip() + "…"
 
 
-def _search_notes(db: FeatureDB) -> str:
-    """Lines to put before search results: an empty tree, or semantic search being off."""
+def _search_notes(db: FeatureDB, kind: str, semantic_error: str | None) -> str:
+    """Lines to put before search results.
+
+    They say when the tree is empty, when semantic search is off or failed, and
+    when the semantic index doesn't cover every entry yet.
+    """
     counts = db.count_entries()
-    notes = ""
     if counts["features"] == 0 and counts["workflows"] == 0:
-        notes += EMPTY_TREE_NOTE
-    return notes + _keyword_only_note()
+        return EMPTY_TREE_NOTE + _keyword_only_note()
+    if not embeddings.get_embedding_config().get("api_key"):
+        return _keyword_only_note()
+    if semantic_error:
+        return f"Keyword matches only: semantic search failed ({semantic_error}).\n"
+    indexed = embeddings.index_count(kind, get_feat_tree_dir())
+    if indexed is not None and indexed < counts[kind]:
+        return (
+            f"The semantic index covers {indexed} of {counts[kind]} {kind} so far. "
+            "The rest are still being embedded and only show up through keyword matches.\n"
+        )
+    return ""
 
 
 def regenerate_markdown():
@@ -226,11 +239,13 @@ def search_features(query: str) -> str:
         db_path = get_feat_tree_dir()
 
         # Semantic search first (top 10) - wrapped in try/except for robustness
+        semantic_error = None
         try:
             semantic_ids = embeddings.search_features_semantic(query, db_path, n_results=10)
-        except Exception:
-            # ChromaDB or API failure - fallback to FTS only
-            semantic_ids = []
+        except embeddings.SemanticSearchUnavailable as e:
+            semantic_ids, semantic_error = [], str(e)
+        except Exception as e:
+            semantic_ids, semantic_error = [], f"unexpected error {type(e).__name__}"
 
         # FTS search (top 10)
         fts_results = db.search_features(query)
@@ -260,7 +275,7 @@ def search_features(query: str) -> str:
                     item["confidence"] = r["confidence"]
                 trimmed.append(item)
 
-        return _search_notes(db) + json.dumps(trimmed, ensure_ascii=False)
+        return _search_notes(db, "features", semantic_error) + json.dumps(trimmed, ensure_ascii=False)
     finally:
         db.close()
 
@@ -523,11 +538,13 @@ def search_workflows(query: str) -> str:
         db_path = get_feat_tree_dir()
 
         # Semantic search first - wrapped in try/except for robustness
+        semantic_error = None
         try:
             semantic_ids = embeddings.search_workflows_semantic(query, db_path, n_results=10)
-        except Exception:
-            # ChromaDB or API failure - fallback to FTS only
-            semantic_ids = []
+        except embeddings.SemanticSearchUnavailable as e:
+            semantic_ids, semantic_error = [], str(e)
+        except Exception as e:
+            semantic_ids, semantic_error = [], f"unexpected error {type(e).__name__}"
 
         # FTS search
         fts_results = db.search_workflows(query)
@@ -552,7 +569,7 @@ def search_workflows(query: str) -> str:
                     item["confidence"] = r["confidence"]
                 trimmed.append(item)
 
-        return _search_notes(db) + json.dumps(trimmed, ensure_ascii=False)
+        return _search_notes(db, "workflows", semantic_error) + json.dumps(trimmed, ensure_ascii=False)
     finally:
         db.close()
 

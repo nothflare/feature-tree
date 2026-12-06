@@ -15,7 +15,7 @@ def fake_embedding(text, config=None):
 @pytest.fixture
 def project(monkeypatch, tmp_path):
     monkeypatch.setattr(embeddings, "_chroma_client", None)
-    monkeypatch.setattr(embeddings, "get_embedding", fake_embedding)
+    monkeypatch.setattr(embeddings, "request_embedding", fake_embedding)
     monkeypatch.setenv("FT_EMBEDDING_API_KEY", "test-key")
     monkeypatch.delenv("FT_EMBEDDING_MODEL", raising=False)
     db = FeatureDB(str(tmp_path / "features.db"))

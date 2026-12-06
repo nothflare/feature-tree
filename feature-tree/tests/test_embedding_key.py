@@ -50,4 +50,4 @@ def test_search_has_no_note_when_a_key_is_set(monkeypatch, tmp_path):
     monkeypatch.setenv("FT_EMBEDDING_API_KEY", "set")
     _project_with_one_feature(monkeypatch, tmp_path)
     monkeypatch.setattr(embeddings, "search_features_semantic", lambda *a, **k: [])
-    assert mcp_server.search_features("login").startswith("[")
+    assert "Keyword matches only" not in mcp_server.search_features("login")

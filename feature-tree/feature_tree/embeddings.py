@@ -319,23 +319,26 @@ def sync_index(db, db_path: Path) -> int:
     return queued
 
 
-def get_embedding(text: str, config: dict = None) -> Optional[list[float]]:
-    """Get embedding vector for text using OpenRouter API.
+class SemanticSearchUnavailable(Exception):
+    """Semantic search or embedding couldn't run. The message says why, for the agent."""
 
-    Returns None if API key not configured or request fails.
-    """
-    if config is None:
-        config = get_embedding_config()
 
-    api_key = config.get("api_key")
-    if not api_key:
-        return None
+def _api_error_message(response) -> str:
+    try:
+        message = response.json().get("error", {}).get("message", "")
+    except Exception:
+        message = response.text
+    message = " ".join(str(message).split())
+    return message[:150] or "no details"
 
+
+def request_embedding(text: str, config: dict) -> list[float]:
+    """Embed text with the configured model. Raises SemanticSearchUnavailable on failure."""
     try:
         response = httpx.post(
             config["endpoint"],
             headers={
-                "Authorization": f"Bearer {api_key}",
+                "Authorization": f"Bearer {config['api_key']}",
                 "Content-Type": "application/json",
             },
             json={
@@ -344,9 +347,43 @@ def get_embedding(text: str, config: dict = None) -> Optional[list[float]]:
             },
             timeout=30.0,
         )
-        response.raise_for_status()
-        data = response.json()
-        return data["data"][0]["embedding"]
+    except httpx.HTTPError as e:
+        raise SemanticSearchUnavailable(f"the embedding request failed ({type(e).__name__})") from e
+
+    if response.status_code != 200:
+        raise SemanticSearchUnavailable(
+            f"the embedding API returned HTTP {response.status_code}: {_api_error_message(response)}"
+        )
+    try:
+        return response.json()["data"][0]["embedding"]
+    except (ValueError, KeyError, IndexError, TypeError) as e:
+        raise SemanticSearchUnavailable(
+            f"the embedding API returned an unexpected response: {_api_error_message(response)}"
+        ) from e
+
+
+def get_embedding(text: str, config: dict = None) -> Optional[list[float]]:
+    """Embedding vector for text, or None if no API key is set or the request fails."""
+    if config is None:
+        config = get_embedding_config()
+    if not config.get("api_key"):
+        return None
+    try:
+        return request_embedding(text, config)
+    except SemanticSearchUnavailable:
+        return None
+
+
+def index_count(kind: str, db_path: Path) -> Optional[int]:
+    """How many items the current model's index holds, or None if it can't be read."""
+    config = get_embedding_config()
+    if not config.get("api_key"):
+        return None
+    client = get_chroma_client(db_path)
+    if client is None:
+        return None
+    try:
+        return get_collection(client, kind, config["model"]).count()
     except Exception:
         return None
 
@@ -424,9 +461,7 @@ def embed_feature(feature: dict, db_path: Path) -> bool:
         return False
 
     text = feature_to_text(feature)
-    embedding = get_embedding(text, config)
-    if embedding is None:
-        return False
+    embedding = request_embedding(text, config)
 
     # Only NOW touch ChromaDB
     client = get_chroma_client(db_path)
@@ -456,9 +491,7 @@ def embed_workflow(workflow: dict, db_path: Path) -> bool:
         return False
 
     text = workflow_to_text(workflow)
-    embedding = get_embedding(text, config)
-    if embedding is None:
-        return False
+    embedding = request_embedding(text, config)
 
     # Only NOW touch ChromaDB
     client = get_chroma_client(db_path)
@@ -479,67 +512,45 @@ def embed_workflow(workflow: dict, db_path: Path) -> bool:
     return True
 
 
-def search_features_semantic(query: str, db_path: Path, n_results: int = 10) -> list[str]:
-    """Semantic search for features. Returns list of feature IDs.
+def _semantic_search(kind: str, query: str, db_path: Path, n_results: int) -> list[str]:
+    """IDs of the closest active items. [] when no key is set or the index is empty.
 
-    Returns empty list if embeddings not available.
+    Raises SemanticSearchUnavailable when a key is set but the search can't run.
     """
-    # Check API key FIRST - skip ChromaDB entirely if no key
     config = get_embedding_config()
     if not config.get("api_key"):
         return []
 
-    embedding = get_embedding(query, config)
-    if embedding is None:
-        return []
-
-    # Only NOW touch ChromaDB
     client = get_chroma_client(db_path)
     if client is None:
-        return []
-
+        raise SemanticSearchUnavailable("chromadb isn't installed")
     try:
-        collection = get_collection(client, "features", config["model"])
+        collection = get_collection(client, kind, config["model"])
+        if collection.count() == 0:
+            return []
+    except Exception as e:
+        raise SemanticSearchUnavailable(f"the search index couldn't be opened ({type(e).__name__})") from e
 
+    embedding = request_embedding(query, config)
+    try:
         results = collection.query(
             query_embeddings=[embedding],
             n_results=n_results,
             where={"status": {"$ne": "archived"}},
         )
+    except Exception as e:
+        raise SemanticSearchUnavailable(f"the search index failed ({type(e).__name__}: {str(e)[:100]})") from e
+    return results["ids"][0] if results["ids"] else []
 
-        return results["ids"][0] if results["ids"] else []
-    except Exception:
-        return []
+
+def search_features_semantic(query: str, db_path: Path, n_results: int = 10) -> list[str]:
+    """Semantic search for features. Returns feature IDs. See _semantic_search."""
+    return _semantic_search("features", query, db_path, n_results)
 
 
 def search_workflows_semantic(query: str, db_path: Path, n_results: int = 10) -> list[str]:
-    """Semantic search for workflows. Returns list of workflow IDs."""
-    # Check API key FIRST - skip ChromaDB entirely if no key
-    config = get_embedding_config()
-    if not config.get("api_key"):
-        return []
-
-    embedding = get_embedding(query, config)
-    if embedding is None:
-        return []
-
-    # Only NOW touch ChromaDB
-    client = get_chroma_client(db_path)
-    if client is None:
-        return []
-
-    try:
-        collection = get_collection(client, "workflows", config["model"])
-
-        results = collection.query(
-            query_embeddings=[embedding],
-            n_results=n_results,
-            where={"status": {"$ne": "archived"}},
-        )
-
-        return results["ids"][0] if results["ids"] else []
-    except Exception:
-        return []
+    """Semantic search for workflows. Returns workflow IDs. See _semantic_search."""
+    return _semantic_search("workflows", query, db_path, n_results)
 
 
 def delete_feature_embedding(feature_id: str, db_path: Path) -> bool:
@@ -578,29 +589,3 @@ def delete_workflow_embedding(workflow_id: str, db_path: Path) -> bool:
         return True
     except Exception:
         return False
-
-
-def migrate_embeddings(db_path: Path, features: list[dict], workflows: list[dict]) -> dict:
-    """Create embeddings for all existing features and workflows.
-
-    Returns {"features": N, "workflows": M} with counts of successfully embedded items.
-    """
-    # Check API key FIRST - skip entirely if no key
-    config = get_embedding_config()
-    if not config.get("api_key"):
-        return {"features": 0, "workflows": 0}
-
-    feature_count = 0
-    workflow_count = 0
-
-    for feature in features:
-        if feature.get("status") != "archived":
-            if embed_feature(feature, db_path):
-                feature_count += 1
-
-    for workflow in workflows:
-        if workflow.get("status") != "archived":
-            if embed_workflow(workflow, db_path):
-                workflow_count += 1
-
-    return {"features": feature_count, "workflows": workflow_count}
