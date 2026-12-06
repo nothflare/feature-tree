@@ -80,8 +80,16 @@ class FeatureDB:
         # and use WAL so readers never block writers.
         self.conn = sqlite3.connect(db_path, timeout=15)
         self.conn.row_factory = sqlite3.Row
-        self.conn.execute("PRAGMA journal_mode=WAL")
-        self._init_tables()
+        try:
+            self.conn.execute("PRAGMA journal_mode=WAL")
+            self._init_tables()
+        except Exception:
+            # A half-done open must not keep a transaction, and with it the write lock, alive.
+            try:
+                self.conn.rollback()
+            finally:
+                self.conn.close()
+            raise
 
     def _begin_write(self):
         """Start a transaction that holds the write lock from its first read.
@@ -178,8 +186,16 @@ class FeatureDB:
             );
         """)
         self.conn.commit()
-        
-        # Migrate existing databases: add columns if missing
+
+        self._drop_old_fts_triggers()
+
+        # Migrate existing databases: add every column current code uses, if missing.
+        # Maps from v1 lack uses; early workflow tables may lack later columns.
+        for column in ("parent_id", "description", "status", "code_symbols", "files",
+                       "technical_notes", "commit_ids", "uses"):
+            self._migrate_add_column("features", column, "TEXT", default="'planned'" if column == "status" else None)
+        for column in ("parent_id", "description", "purpose", "depends_on", "mermaid", "status"):
+            self._migrate_add_column("workflows", column, "TEXT", default="'planned'" if column == "status" else None)
         self._migrate_add_column("features", "confidence", "TEXT")
         self._migrate_add_column("features", "being_modified", "TEXT", default="'none'")
         self._migrate_add_column("features", "important_message", "TEXT")
@@ -201,6 +217,22 @@ class FeatureDB:
 
         # v2→v3 migration: status enum + code_symbols format
         self._migrate_v2_to_v3()
+
+    def _drop_old_fts_triggers(self):
+        """Drop the triggers v1 maps used to keep the keyword index in sync.
+
+        v1 kept features_fts as an external-content table filled by triggers. The
+        index is now a standalone table synced by _sync_fts; once it is rebuilt,
+        the old triggers make every write fail with "SQL logic error".
+        """
+        rows = self.conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'trigger' "
+            "AND (sql LIKE '%features_fts%' OR sql LIKE '%workflows_fts%')"
+        ).fetchall()
+        for row in rows:
+            self.conn.execute(f'DROP TRIGGER IF EXISTS "{row[0]}"')
+        if rows:
+            self.conn.commit()
 
     def _migrate_add_column(self, table: str, column: str, col_type: str, default: str | None = None):
         """Add column to existing table if it doesn't exist."""

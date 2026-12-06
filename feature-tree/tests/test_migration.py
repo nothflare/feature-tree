@@ -193,3 +193,72 @@ def test_new_columns_added():
         assert 'important_message' in feature
         assert 'archived_at' in feature
         db.close()
+
+
+V1_SCHEMA = """
+CREATE TABLE features (
+    id TEXT PRIMARY KEY, parent_id TEXT REFERENCES features(id), name TEXT NOT NULL,
+    description TEXT, status TEXT DEFAULT 'planned', code_symbols TEXT, files TEXT,
+    technical_notes TEXT, commit_ids TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE VIRTUAL TABLE features_fts USING fts5(
+    id, name, description, technical_notes, content='features', content_rowid='rowid'
+);
+CREATE TRIGGER features_ai AFTER INSERT ON features BEGIN
+    INSERT INTO features_fts(id, name, description, technical_notes)
+    VALUES (new.id, new.name, new.description, new.technical_notes);
+END;
+CREATE TRIGGER features_ad AFTER DELETE ON features BEGIN
+    INSERT INTO features_fts(features_fts, id, name, description, technical_notes)
+    VALUES ('delete', old.id, old.name, old.description, old.technical_notes);
+END;
+CREATE TRIGGER features_au AFTER UPDATE ON features BEGIN
+    INSERT INTO features_fts(features_fts, id, name, description, technical_notes)
+    VALUES ('delete', old.id, old.name, old.description, old.technical_notes);
+    INSERT INTO features_fts(id, name, description, technical_notes)
+    VALUES (new.id, new.name, new.description, new.technical_notes);
+END;
+"""
+
+
+def test_a_v1_map_with_fts_triggers_upgrades(tmp_path):
+    """v1 maps synced keyword search with triggers; upgrading must drop them, not fail."""
+    import sqlite3
+    path = tmp_path / "features.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(V1_SCHEMA)
+    conn.execute("INSERT INTO features (id, name, description, status, files) VALUES "
+                 "('feature-tree-core', 'Feature Tree Core', 'MCP-based feature management', 'done', '[\"feature_tree/db.py\"]')")
+    conn.commit()
+    conn.close()
+
+    db = FeatureDB(str(path))
+    assert db.get_feature("feature-tree-core")["status"] == "active"
+    assert db.conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger'").fetchone()[0] == 0
+    assert [r["id"] for r in db.search_features("management")] == ["feature-tree-core"]
+    db.update_feature("feature-tree-core", description="Changed")
+    db.add_feature(id="NEW.one", name="New")
+    assert db.delete_feature("feature-tree-core")["ok"]
+    db.close()
+
+
+def test_a_failed_open_leaves_no_lock(tmp_path, monkeypatch):
+    import sqlite3
+    path = tmp_path / "features.db"
+    FeatureDB(str(path)).close()
+
+    def broken(self):
+        self.conn.execute("BEGIN IMMEDIATE")
+        self.conn.execute("INSERT INTO features (id, name) VALUES ('X', 'X')")
+        raise sqlite3.OperationalError("SQL logic error")
+    monkeypatch.setattr(FeatureDB, "_init_tables", broken)
+    try:
+        FeatureDB(str(path))
+    except sqlite3.OperationalError:
+        pass
+    other = sqlite3.connect(path, timeout=1)
+    other.execute("INSERT INTO features (id, name) VALUES ('Y', 'Y')")  # would raise "database is locked"
+    other.commit()
+    assert [r[0] for r in other.execute("SELECT id FROM features")] == ["Y"]
+    other.close()
