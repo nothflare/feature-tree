@@ -40,6 +40,24 @@ def test_text_cannot_break_out_of_the_page(monkeypatch, tmp_path):
     assert embedded_data(html)["features"][0]["name"] == "</script><script>alert(1)</script>"
 
 
+def test_comment_and_script_text_cannot_hide_the_page(monkeypatch, tmp_path):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    mcp_server.add_feature(id="XSS.comment", name="Comment", description="<!--<script>")
+    html = (tmp_path / ".feat-tree" / "map.html").read_text()
+    raw = re.search(r'<script type="application/json" id="data">(.*?)</script>', html, re.S).group(1)
+    assert "<" not in raw
+    assert embedded_data(html)["features"][0]["description"] == "<!--<script>"
+
+
+def test_folder_links_open_their_index_page(monkeypatch, tmp_path):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    (tmp_path / "proto").mkdir()
+    (tmp_path / "proto" / "index.html").write_text("<p>hi</p>")
+    mcp_server.add_feature(id="AUTH.login", name="Login", links=[{"kind": "prototype", "path": "proto"}])
+    link = embedded_data((tmp_path / ".feat-tree" / "map.html").read_text())["features"][0]["links"][0]
+    assert link["path"] == "proto" and link["url"].endswith("/proto/index.html")
+
+
 def test_page_is_one_self_contained_file(monkeypatch, tmp_path):
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
     mcp_server.add_feature(id="AUTH.login", name="Login")

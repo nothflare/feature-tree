@@ -31,6 +31,8 @@ def _links(raw, link_path) -> list[dict]:
             link["url"] = path
         else:
             found = link_path(path) if link_path else None
+            if found and found.is_dir() and (found / "index.html").is_file():
+                found = found / "index.html"
             link["url"] = found.resolve().as_uri() if found else None
         link["picture"] = path.lower().endswith(PICTURE_TYPES)
         out.append(link)
@@ -131,7 +133,7 @@ def map_data(db, checker, project_name: str, link_path=None, lanes=None) -> dict
 
 
 def render_map(data: dict) -> str:
-    payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
+    payload = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
     return (TEMPLATE
             .replace("__TITLE__", html.escape(data["project"]))
             .replace("__DATA__", payload))
