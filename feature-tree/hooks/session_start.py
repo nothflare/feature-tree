@@ -56,28 +56,14 @@ Search before implementing. Update after implementing.""")
     context_file = Path(cwd) / ".feat-tree" / "CONTEXT.md"
     if context_file.exists():
         try:
-            context_parts.append("# CONTEXT\n\n" + context_file.read_text(encoding="utf-8").strip())
+            context_text = context_file.read_text(encoding="utf-8").strip()
+            if not context_text.startswith("#"):
+                context_text = "# CONTEXT\n\n" + context_text
+            context_parts.append(context_text)
         except Exception:
             pass
 
-    # Check for handoff.md
-    handoff_file = Path(cwd) / ".feat-tree" / "memories" / "handoff.md"
-    if handoff_file.exists():
-        try:
-            handoff_content = handoff_file.read_text(encoding="utf-8")
-            context_parts.append("# Session Handoff\n" + handoff_content.strip())
-        except Exception:
-            pass
-
-    # List other memories
-    memories_dir = Path(cwd) / ".feat-tree" / "memories"
-    if memories_dir.exists():
-        try:
-            other_memories = [f.stem for f in memories_dir.glob("*.md") if f.stem != "handoff"]
-            if other_memories:
-                context_parts.append(f"Other memories: {', '.join(other_memories)}\nRead from .feat-tree/memories/<name>.md if needed.")
-        except Exception:
-            pass
+    # handoff.md and the other memories are loaded by the ft-mem plugin's hook.
 
     output = {
         "hookSpecificOutput": {

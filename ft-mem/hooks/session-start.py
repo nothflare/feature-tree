@@ -42,13 +42,7 @@ def main():
     # Check if memories exist
     has_memories = memories_dir.exists() and any(memories_dir.glob("*.md"))
 
-    if not has_memories:
-        context_parts.append("""
----
-[Onboarding Required]
-No memories in .feat-tree/memories/
-Use the ft-mem:onboarding skill to create memory files.""")
-    else:
+    if has_memories:
         memory_files = [f.stem for f in memories_dir.glob("*.md") if f.stem != "handoff"]
 
         # Read handoff if exists

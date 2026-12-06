@@ -8,5 +8,5 @@ description: "Commit changes and update the feature tree"
    - The commit hash(es) for the feature you worked on
    - Any new code_symbols discovered
    - Any new files touched
-   - Update status if appropriate (e.g., planned → in-progress → done)
+   - Update status if appropriate (e.g., planned → active)
 4. If this was a new feature, use add_feature() first
