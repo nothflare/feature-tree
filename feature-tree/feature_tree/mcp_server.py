@@ -25,6 +25,10 @@ Feature Tree connects human intent to code. Workflows are user journeys (broad c
 - When a design is approved, add its features as `planned` first, then the workflows that depend on them.
 - After implementing, record the files, code symbols and dependencies with `update_feature`, and set the status to `active`.
 
+## Projects without a feature tree
+
+In a project without a feature tree, the search and get tools say so and create nothing. The same goes for an empty one. Tell the user once and offer a way to fill it: `/feature-tree:bootstrap` maps an existing codebase, and `/feature-tree:brainstorm` designs a new project or feature. Only add entries there if the user agrees, because `add_feature` and `add_workflow` create the feature tree.
+
 ## Features
 
 Atomic, implementable code units, not categories.
@@ -128,8 +132,35 @@ def get_feat_tree_dir() -> Path:
 
 
 def get_db() -> FeatureDB:
+    """Open the project's feature tree, creating it if it doesn't exist."""
     db_path = get_feat_tree_dir() / "features.db"
     return FeatureDB(str(db_path))
+
+
+def tree_exists() -> bool:
+    """Whether this project has a feature tree. Read-only tools don't create one."""
+    return (get_project_root() / ".feat-tree" / "features.db").exists()
+
+
+NO_TREE = (
+    "This project has no feature tree. If the user wants one, /feature-tree:bootstrap maps an "
+    "existing codebase and /feature-tree:brainstorm designs a new project or feature. "
+    "add_feature and add_workflow create the feature tree."
+)
+
+EMPTY_TREE_NOTE = (
+    "The feature tree is empty. /feature-tree:bootstrap maps an existing codebase and "
+    "/feature-tree:brainstorm designs a new project or feature.\n"
+)
+
+
+def _search_notes(db: FeatureDB) -> str:
+    """Lines to put before search results: an empty tree, or semantic search being off."""
+    counts = db.count_entries()
+    notes = ""
+    if counts["features"] == 0 and counts["workflows"] == 0:
+        notes += EMPTY_TREE_NOTE
+    return notes + _keyword_only_note()
 
 
 def regenerate_markdown():
@@ -160,6 +191,8 @@ def _keyword_only_note() -> str:
 @mcp.tool()
 def resync_fts() -> str:
     """Rebuild FTS search index. Use if file/symbol search returns empty results."""
+    if not tree_exists():
+        return NO_TREE
     db = get_db()
     try:
         db._resync_all_fts()
@@ -175,6 +208,8 @@ def search_features(query: str) -> str:
 
     When: BEFORE implementing anything. Prevents duplicates, finds existing solutions.
     Returns: id, name, status, parent_id, uses_count."""
+    if not tree_exists():
+        return NO_TREE
     db = get_db()
     try:
         db_path = get_feat_tree_dir()
@@ -212,7 +247,7 @@ def search_features(query: str) -> str:
                     item["confidence"] = r["confidence"]
                 trimmed.append(item)
 
-        return _keyword_only_note() + json.dumps(trimmed)
+        return _search_notes(db) + json.dumps(trimmed)
     finally:
         db.close()
 
@@ -288,6 +323,8 @@ def update_feature(
     To add to a list: get_feature first, then update with full list.
     important_message: sticky note for next Claude session.
     Call with just id (no other params) to retry failed embedding."""
+    if not tree_exists():
+        return NO_TREE
     db = get_db()
     try:
         fields = {}
@@ -345,6 +382,8 @@ def get_feature(id: str) -> str:
 
     When: AFTER search to zoom in. BEFORE modifying to see impact.
     Returns: status, files, symbols, uses, used_by, linked_workflows."""
+    if not tree_exists():
+        return NO_TREE
     db = get_db()
     try:
         f = db.get_feature(id)
@@ -439,6 +478,8 @@ def delete_feature(id: str) -> str:
     """Remove a feature. Planned → hard delete. Active → archived (recoverable).
 
     When: AFTER deleting the code. Check what depends on it first."""
+    if not tree_exists():
+        return NO_TREE
     db = get_db()
     try:
         result = db.delete_feature(id)
@@ -459,6 +500,8 @@ def search_workflows(query: str) -> str:
 
     When: START HERE for broad context. Workflows → Features → Code.
     Returns: id, name, status, depends_on_count."""
+    if not tree_exists():
+        return NO_TREE
     db = get_db()
     try:
         db_path = get_feat_tree_dir()
@@ -491,7 +534,7 @@ def search_workflows(query: str) -> str:
                     item["confidence"] = r["confidence"]
                 trimmed.append(item)
 
-        return _keyword_only_note() + json.dumps(trimmed)
+        return _search_notes(db) + json.dumps(trimmed)
     finally:
         db.close()
 
@@ -551,6 +594,8 @@ def get_workflow(id: str) -> str:
 
     When: AFTER search to get full journey context.
     Returns: description, purpose, steps, linked_features with status."""
+    if not tree_exists():
+        return NO_TREE
     db = get_db()
     try:
         w = db.get_workflow(id)
@@ -649,6 +694,8 @@ def update_workflow(
     When: Refining flows, updating dependencies.
     To add to depends_on: get_workflow first, then update with full list.
     Call with just id (no other params) to retry failed embedding."""
+    if not tree_exists():
+        return NO_TREE
     db = get_db()
     try:
         fields = {}
@@ -701,6 +748,8 @@ def delete_workflow(id: str) -> str:
     """Remove a workflow. Planned → hard delete. Active → archived (recoverable).
 
     When: Flow no longer exists or is deprecated."""
+    if not tree_exists():
+        return NO_TREE
     db = get_db()
     try:
         result = db.delete_workflow(id)

@@ -31,17 +31,23 @@ def test_empty_or_unfilled_values_count_as_unset(monkeypatch):
     assert embeddings.get_embedding_config()["api_key"] == ""
 
 
+def _project_with_one_feature(monkeypatch, tmp_path):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    db = mcp_server.get_db()
+    db.add_feature(id="AUTH.login", name="Login")
+    db.close()
+
+
 def test_search_says_when_semantic_search_is_off(monkeypatch, tmp_path):
     _clear_keys(monkeypatch)
-    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    _project_with_one_feature(monkeypatch, tmp_path)
     for result in (mcp_server.search_features("login"), mcp_server.search_workflows("login")):
         assert result.startswith("Keyword matches only")
-        assert result.endswith("[]")
 
 
 def test_search_has_no_note_when_a_key_is_set(monkeypatch, tmp_path):
     _clear_keys(monkeypatch)
     monkeypatch.setenv("FT_EMBEDDING_API_KEY", "set")
-    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    _project_with_one_feature(monkeypatch, tmp_path)
     monkeypatch.setattr(embeddings, "search_features_semantic", lambda *a, **k: [])
-    assert mcp_server.search_features("login") == "[]"
+    assert mcp_server.search_features("login").startswith("[")
