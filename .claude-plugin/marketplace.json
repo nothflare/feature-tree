@@ -8,7 +8,7 @@
     {
       "name": "feature-tree",
       "description": "AI-driven feature management. Track features, link to code symbols and commits.",
-      "version": "4.0.0",
+      "version": "5.0.0",
       "source": "./feature-tree",
       "author": {
         "name": "Feature Tree Contributors"

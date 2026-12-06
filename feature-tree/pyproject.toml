@@ -1,6 +1,6 @@
 [project]
 name = "feature-tree"
-version = "4.0.0"
+version = "5.0.0"
 description = "AI-driven feature management for Claude Code"
 license = "MIT"
 requires-python = ">=3.11"

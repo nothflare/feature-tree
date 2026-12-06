@@ -27,6 +27,16 @@ Feature Tree is a **semantic layer** that grows with your project. Not rules tha
 
 The agent starts at the right zoom level, with the right context in hand.
 
+### Record What Has Converged
+
+Projects are now built by many agents at once: designers prototyping three directions, builders in parallel git worktrees, reviewers, a manager holding it together. Feature Tree records only what has converged, so every one of them can find it without rediscovering the code:
+
+- When a direction is chosen, it becomes a `planned` feature or workflow, described by that direction.
+- When an implementation run is done and its checks pass, the agent records the files, symbols and dependencies, and the entry becomes `active`.
+- Prototypes, design alternatives and work in progress are not recorded. That search changes too fast; it lives in the conversation and the briefs.
+
+Many agents can write at once. All worktrees of a repository share the main checkout's map, list fields can be added to without overwriting each other, and `index` writes a whole batch in one call. Each entry says when it may no longer match the code, and when its code is only on another branch.
+
 ## How It Works
 
 ### Workflow-First Approach
@@ -128,27 +138,38 @@ You can also set the key and the other options as environment variables, for exa
 |------|---------|
 | `get_feature(id)` | Files, symbols, dependencies, what depends on this |
 | `get_workflow(id)` | Steps, purpose, which features are ready vs blocked |
+| `map()` | Rewrite the visual map and return its path |
 
 ### Create/Update
 
 | Tool | Purpose |
 |------|---------|
 | `add_feature(...)` | Create a feature: `planned` when a design is approved, or after building something new |
-| `update_feature(...)` | Update files, symbols, notes after implementing |
+| `update_feature(...)` | Update files, symbols, notes after implementing; `checked=True` confirms it still matches the code |
+| `index(features, workflows)` | Create or update many entries in one call |
 | `add_workflow(...)` | Create a workflow, after the features it depends on |
 | `update_workflow(...)` | Update steps, dependencies |
 | `delete_feature(id)` | Archive (active) or delete (planned) |
 | `delete_workflow(id)` | Archive (active) or delete (planned) |
 
-**Note:** Updates OVERRIDE, not append. To add a file, get current list first, then update with full list.
+A list field passed directly replaces the whole list. To add or remove items without replacing the rest, use `add` and `remove`, for example `update_feature(id, add={"files": ["src/auth/totp.ts"]})`. These are safe when several agents update the same entry at once.
+
+### Visual map
+
+Every change rewrites `.feat-tree/map.html`, a single page you open from Finder; it reloads itself when you come back to its tab. Journeys are drawn as transit lines through their features: filled stations are built, rings are planned, pills are on several journeys, an amber halo marks an entry that may be stale, and a dashed stretch is not built yet. A second view groups features by category or journey, and clicking anything shows the full entry.
+
+### Freshness
+
+Each feature remembers the git commit at which its files or symbols were last written. `get_feature`, search results, the map and the session summary flag files that no longer exist, symbols whose name no longer appears in their file, and files changed since that commit, including changes merged from other branches. Code that exists only in another worktree is reported as not in this checkout yet, with the branch, rather than as stale.
 
 ## Usage
 
 ### Simple Rule
 
 - **Search before implementing**
-- **Add planned features, then workflows, when a design is approved**
-- **Record files and symbols after implementing**
+- **When a direction is chosen, add it as planned features, then the workflows that use them**
+- **When an implementation run is done, record its files and symbols and mark it active**
+- **Don't record prototypes or alternatives**
 
 ### Status
 
@@ -186,8 +207,8 @@ Marks unfinished work, so the next session or agent knows to continue it. The se
 
 ```
 .feat-tree/
-├── features.db      # SQLite + FTS5
-├── chroma/          # Vector store (semantic search)
+├── features.db      # SQLite: entries, keyword index (FTS5) and vectors for semantic search
+├── map.html         # Visual map, rewritten on every change
 ├── FEATURES.md      # Auto-generated
 ├── WORKFLOWS.md     # Auto-generated
 ├── CONTEXT.md       # Product context
