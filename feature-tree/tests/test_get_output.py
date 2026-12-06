@@ -25,3 +25,14 @@ def test_get_workflow_shows_all_steps(monkeypatch, tmp_path):
     out = mcp_server.get_workflow("USER.login_flow")
     assert purpose.strip() in out
     assert "15. Step number 14" in out
+
+
+def test_search_results_include_the_start_of_the_description(monkeypatch, tmp_path):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    monkeypatch.delenv("FT_EMBEDDING_API_KEY", raising=False)
+    monkeypatch.delenv("FT_PLUGIN_EMBEDDING_API_KEY", raising=False)
+    mcp_server.add_feature(id="AUTH.login", name="Login", description="User signs in. " * 30)
+    mcp_server.add_workflow(id="USER.login_flow", name="Login flow", description="Short journey")
+    assert '"description": "User signs in. User signs in.' in mcp_server.search_features("login")
+    assert "…" in mcp_server.search_features("login")
+    assert '"description": "Short journey"' in mcp_server.search_workflows("login")

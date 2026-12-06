@@ -154,6 +154,12 @@ EMPTY_TREE_NOTE = (
 )
 
 
+def _snippet(text: str, limit: int = 150) -> str:
+    """The start of a description, for search results."""
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[:limit].rstrip() + "…"
+
+
 def _search_notes(db: FeatureDB) -> str:
     """Lines to put before search results: an empty tree, or semantic search being off."""
     counts = db.count_entries()
@@ -207,7 +213,7 @@ def search_features(query: str) -> str:
     """Find features by concept, not just keyword. "auth" finds login, session, credentials.
 
     When: BEFORE implementing anything. Prevents duplicates, finds existing solutions.
-    Returns: id, name, status, parent_id, uses_count."""
+    Returns: id, name, status, parent_id, the start of the description, uses_count."""
     if not tree_exists():
         return NO_TREE
     db = get_db()
@@ -239,6 +245,8 @@ def search_features(query: str) -> str:
             r = db.get_feature(fid)
             if r:
                 item = {"id": r["id"], "name": r["name"], "status": r["status"], "parent_id": r.get("parent_id")}
+                if r.get("description"):
+                    item["description"] = _snippet(r["description"])
                 if r.get("uses"):
                     uses_list = json.loads(r["uses"])
                     if uses_list:
@@ -247,7 +255,7 @@ def search_features(query: str) -> str:
                     item["confidence"] = r["confidence"]
                 trimmed.append(item)
 
-        return _search_notes(db) + json.dumps(trimmed)
+        return _search_notes(db) + json.dumps(trimmed, ensure_ascii=False)
     finally:
         db.close()
 
@@ -501,7 +509,7 @@ def search_workflows(query: str) -> str:
     """Find user journeys. One workflow often has all context needed for a task.
 
     When: START HERE for broad context. Workflows → Features → Code.
-    Returns: id, name, status, depends_on_count."""
+    Returns: id, name, status, parent_id, the start of the description."""
     if not tree_exists():
         return NO_TREE
     db = get_db()
@@ -532,11 +540,13 @@ def search_workflows(query: str) -> str:
             r = db.get_workflow(wid)
             if r:
                 item = {"id": r["id"], "name": r["name"], "status": r["status"], "parent_id": r.get("parent_id")}
+                if r.get("description"):
+                    item["description"] = _snippet(r["description"])
                 if r.get("confidence"):
                     item["confidence"] = r["confidence"]
                 trimmed.append(item)
 
-        return _search_notes(db) + json.dumps(trimmed)
+        return _search_notes(db) + json.dumps(trimmed, ensure_ascii=False)
     finally:
         db.close()
 
