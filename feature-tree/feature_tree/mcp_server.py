@@ -409,46 +409,42 @@ def get_feature(id: str) -> str:
 
         lines.append("")
 
-        # Files (first 5)
-        files = json.loads(f.get("files") or "[]")
-        files_str = ", ".join(files[:5]) if files else "none"
-        if len(files) > 5:
-            files_str += f" (+{len(files) - 5} more)"
-        lines.append(f"Files: {files_str}")
+        if f.get("confidence"):
+            lines.append(f"Confidence: {f['confidence']}")
 
-        # Symbols (first 5) - names only, use search to find actual locations
+        files = json.loads(f.get("files") or "[]")
+        lines.append(f"Files: {', '.join(files) if files else 'none'}")
+
+        # Symbols with the file they live in; use search tools for line numbers
         symbols = json.loads(f.get("code_symbols") or "[]")
         if symbols:
             symbol_strs = []
-            for sym in symbols[:5]:
+            for sym in symbols:
                 if isinstance(sym, dict):
-                    symbol_strs.append(sym.get("name", "?"))
+                    name = sym.get("name", "?")
+                    symbol_strs.append(f"{name} ({sym['location']})" if sym.get("location") else name)
                 else:
                     symbol_strs.append(str(sym))
-            symbols_str = ", ".join(symbol_strs)
-            if len(symbols) > 5:
-                symbols_str += f" (+{len(symbols) - 5} more)"
-            lines.append(f"Symbols: {symbols_str}")
+            lines.append(f"Symbols: {', '.join(symbol_strs)}")
         else:
             lines.append("Symbols: none")
 
         lines.append("")
 
         # Dependencies
-        uses_str = ", ".join(uses_ids[:5]) if uses_ids else "none"
-        lines.append(f"Uses: {uses_str}")
+        lines.append(f"Uses: {', '.join(uses_ids) if uses_ids else 'none'}")
         used_by_ids = [ub["id"] for ub in used_by]
-        lines.append(f"Used by ({len(used_by_ids)}): {', '.join(used_by_ids[:5])}")
+        lines.append(f"Used by ({len(used_by_ids)}): {', '.join(used_by_ids)}")
         workflow_ids = [w["id"] for w in workflows]
-        lines.append(f"Workflows ({len(workflow_ids)}): {', '.join(workflow_ids[:5])}")
+        lines.append(f"Workflows ({len(workflow_ids)}): {', '.join(workflow_ids)}")
 
         lines.append("")
 
         # Summaries
         if f.get("description"):
-            lines.append(f"Desc: {f['description'][:100]}")
+            lines.append(f"Description: {f['description']}")
         if f.get("technical_notes"):
-            lines.append(f"Tech: {f['technical_notes'][:100]}")
+            lines.append(f"Technical notes: {f['technical_notes']}")
 
         lines.append("")
 
@@ -621,19 +617,17 @@ def get_workflow(id: str) -> str:
 
         # Description and purpose
         if w.get("description"):
-            lines.append(f"Description: {w['description'][:150]}")
+            lines.append(f"Description: {w['description']}")
         if w.get("purpose"):
-            lines.append(f"Purpose: {w['purpose'][:150]}")
+            lines.append(f"Purpose: {w['purpose']}")
 
         # Steps
         steps = json.loads(w.get("steps") or "[]")
         if steps:
             lines.append("")
             lines.append("Steps:")
-            for i, step in enumerate(steps[:10], 1):
+            for i, step in enumerate(steps, 1):
                 lines.append(f"  {i}. {step}")
-            if len(steps) > 10:
-                lines.append(f"  ... (+{len(steps) - 10} more)")
 
         lines.append("")
 
@@ -643,7 +637,7 @@ def get_workflow(id: str) -> str:
         if depends_ids:
             lines.append(f"Depends on ({len(depends_ids)}):")
             feature_map = {f["id"]: f for f in features}
-            for fid in depends_ids[:10]:
+            for fid in depends_ids:
                 f = feature_map.get(fid)
                 if f:
                     status = f.get("status", "planned")
@@ -651,8 +645,6 @@ def get_workflow(id: str) -> str:
                     lines.append(f"  {icon} {fid} [{status}]")
                 else:
                     lines.append(f"  ? {fid} [not found]")
-            if len(depends_ids) > 10:
-                lines.append(f"  ... (+{len(depends_ids) - 10} more)")
         else:
             lines.append("Depends on: none")
 

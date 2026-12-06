@@ -1,0 +1,27 @@
+# tests/test_get_output.py
+"""get_feature and get_workflow show everything, without truncation."""
+from feature_tree import mcp_server
+
+
+def test_get_feature_shows_full_text_and_lists(monkeypatch, tmp_path):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    notes = "Uses bcrypt with cost 12. " * 20
+    files = [f"src/auth/file{i}.ts" for i in range(8)]
+    symbols = [{"name": f"fn{i}", "location": f"src/auth/file{i}.ts"} for i in range(8)]
+    mcp_server.add_feature(id="AUTH.login", name="Login", technical_notes=notes,
+                           files=files, code_symbols=symbols, confidence="LOW")
+    out = mcp_server.get_feature("AUTH.login")
+    assert notes in out
+    assert all(f in out for f in files)
+    assert "fn7 (src/auth/file7.ts)" in out
+    assert "Confidence: LOW" in out
+
+
+def test_get_workflow_shows_all_steps(monkeypatch, tmp_path):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    steps = [f"Step number {i}" for i in range(15)]
+    purpose = "Lets users sign in. " * 20
+    mcp_server.add_workflow(id="USER.login_flow", name="Login flow", purpose=purpose, steps=steps)
+    out = mcp_server.get_workflow("USER.login_flow")
+    assert purpose.strip() in out
+    assert "15. Step number 14" in out
