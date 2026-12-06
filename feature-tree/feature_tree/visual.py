@@ -155,7 +155,7 @@ TEMPLATE = r"""<!doctype html>
   --hair: rgba(0, 0, 0, 0.08);
   --fill: rgba(0, 0, 0, 0.05);
   --fill-2: rgba(0, 0, 0, 0.08);
-  --dot: #505157;
+  --dot: #57585E;
   --tag: #1D1D1F;
   --tag-ink: #FFFFFF;
   --blue: #0A72E8;
@@ -260,8 +260,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   content: ""; position: absolute; inset: 0; pointer-events: none; opacity: var(--grain-opacity); z-index: 0;
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1.4 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
 }
-.sheet { position: relative; z-index: 2; padding: 30px 36px 48px; column-gap: 30px; }
-.cat { break-inside: avoid; padding: 0 0 22px; }
+.sheet { position: relative; z-index: 2; padding: 28px 36px 40px; column-gap: 30px; }
+.cat { break-inside: avoid; padding: 0 0 19px; }
 .cat h3 { margin: 0 0 7px; font-size: 12px; font-weight: 600; line-height: 16px; }
 .cat h3 button { display: inline-flex; gap: 6px; align-items: baseline; color: var(--ink); max-width: 100%; }
 .cat h3 button .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
