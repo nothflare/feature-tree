@@ -158,6 +158,7 @@ TEMPLATE = r"""<!doctype html>
   --fill: rgba(0, 0, 0, 0.05);
   --fill-2: rgba(0, 0, 0, 0.08);
   --dot: #57585E;
+  --dot-away: rgba(87, 88, 94, 0.36);
   --tag: #1D1D1F;
   --tag-ink: #FFFFFF;
   --blue: #0A72E8;
@@ -176,7 +177,7 @@ TEMPLATE = r"""<!doctype html>
     --side: #252527; --ground: #1C1C1E; --card: #2A2A2D;
     --ink: rgba(255, 255, 255, 0.88); --ink-2: rgba(255, 255, 255, 0.56); --ink-3: rgba(255, 255, 255, 0.30);
     --hair: rgba(255, 255, 255, 0.09); --fill: rgba(255, 255, 255, 0.06); --fill-2: rgba(255, 255, 255, 0.10);
-    --dot: #C9C9CF; --tag: #F2F2F4; --tag-ink: #1C1C1E;
+    --dot: #C9C9CF; --dot-away: rgba(201, 201, 207, 0.34); --tag: #F2F2F4; --tag-ink: #1C1C1E;
     --blue: #3D9BFF; --purple: #C08AF5; --orange: #FF9A2E; --orange-ink: #FFA94D; --green: #38C172; --red: #FF5A4F;
     --grain-opacity: 0.06;
   }
@@ -185,7 +186,7 @@ TEMPLATE = r"""<!doctype html>
   --side: #252527; --ground: #1C1C1E; --card: #2A2A2D;
   --ink: rgba(255, 255, 255, 0.88); --ink-2: rgba(255, 255, 255, 0.56); --ink-3: rgba(255, 255, 255, 0.30);
   --hair: rgba(255, 255, 255, 0.09); --fill: rgba(255, 255, 255, 0.06); --fill-2: rgba(255, 255, 255, 0.10);
-  --dot: #C9C9CF; --tag: #F2F2F4; --tag-ink: #1C1C1E;
+  --dot: #C9C9CF; --dot-away: rgba(201, 201, 207, 0.34); --tag: #F2F2F4; --tag-ink: #1C1C1E;
   --blue: #3D9BFF; --purple: #C08AF5; --orange: #FF9A2E; --orange-ink: #FFA94D; --green: #38C172; --red: #FF5A4F;
   --grain-opacity: 0.06;
 }
@@ -235,18 +236,24 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .row.two .sym { margin-top: 5px; }
 .row .sub { display: block; font-size: 11px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row.quiet { color: var(--ink-2); }
+.row.wrap { align-items: flex-start; padding-top: 4px; padding-bottom: 4px; }
+.row.wrap .t { white-space: normal; line-height: 17px; }
+.row.wrap .sym { margin-top: 7px; }
+.row.wrap .n { margin-top: 1px; }
 .nav .note { margin: 4px 10px 0; font-size: 11px; color: var(--ink-3); }
 .sym { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--dot); }
 .sym.ring { background: none; border: 1.5px solid var(--dot); }
 .sym.orange { background: var(--orange); }
 .sym.green { background: var(--green); }
 .sym.grey { background: var(--ink-3); }
+.sym.away { background: var(--dot-away); }
 .sym.line { width: 12px; height: 3px; border-radius: 2px; background: var(--blue); opacity: 0.8; }
 .sym.line.planned { background: repeating-linear-gradient(90deg, var(--blue) 0 3px, transparent 3px 5px); }
 .sym.all { background: none; width: 9px; height: 9px; border-radius: 2px;
   background-image: radial-gradient(circle, var(--dot) 1.3px, transparent 1.6px); background-size: 4.5px 4.5px; }
 .results .row { min-height: 0; padding: 5px 10px; align-items: flex-start; }
 .results .row .sym { margin-top: 5px; }
+.results .row .t { white-space: normal; }
 .results .row.active { background: var(--blue); color: #fff; }
 .results .row.active .sub, .results .row.active .sym { color: rgba(255,255,255,0.8); }
 .results .row.active .sym { background: #fff; }
@@ -276,6 +283,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   background: var(--dot);
 }
 .d.planned::after { background: none; box-shadow: inset 0 0 0 1.5px var(--dot); }
+.d.away::after { background: var(--dot-away); }
 .d.archived { display: none; }
 .show-archived .d.archived { display: block; }
 .d.archived::after { background: none; box-shadow: inset 0 0 0 1px var(--ink-3); }
@@ -321,6 +329,12 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .overlay .rel.uses { stroke: var(--blue); }
 .overlay .rel.usedby { stroke: var(--purple); }
 .overlay .route { stroke: var(--blue); stroke-width: 1.6; opacity: 0.75; }
+.overlay .num {
+  font: 600 9px/1 var(--font); fill: var(--blue); letter-spacing: -0.02em; font-variant-numeric: tabular-nums;
+  paint-order: stroke; stroke: var(--ground); stroke-width: 3px; stroke-linejoin: round;
+}
+.ready .overlay .num { animation: num-in 240ms ease both; }
+@keyframes num-in { from { opacity: 0; } }
 .selring {
   position: absolute; left: 0; top: 0; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%;
   box-shadow: 0 0 0 2px var(--blue); pointer-events: none; z-index: 3; opacity: 0;
@@ -405,8 +419,16 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
   .ready .selring, .ready .d::after { transition: none !important; }
   .ready .page.enter { animation: none !important; }
 }
-@media (max-width: 1360px) { .app { grid-template-columns: 232px minmax(0, 1fr) 352px; } .page { padding: 20px 24px 40px; } }
-@media (max-width: 1100px) { .app { grid-template-columns: 210px minmax(0, 1fr) 320px; } }
+@media (max-width: 1360px) {
+  .app { grid-template-columns: 224px minmax(0, 1fr) 304px; }
+  .page { padding: 20px 22px 40px; }
+  .sheet { padding: 22px 28px 32px; column-gap: 24px; }
+  .cat { padding-bottom: 15px; }
+  .cat h3 { margin-bottom: 5px; }
+  .d { width: 12px; height: 12px; }
+  .d::after { left: 2px; top: 2px; }
+}
+@media (max-width: 1100px) { .app { grid-template-columns: 204px minmax(0, 1fr) 288px; } }
 </style>
 </head>
 <body>
@@ -477,12 +499,20 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
   const entries = live.filter(f => !isCategoryRoot(f.id));
   const named = entries.length <= 60;
 
+  const isAway = f => f.status === "active" && f.elsewhere.length > 0;
+  const branchesOf = f => {
+    const m = /\(([^)]*)\)/.exec(f.elsewhere[0] || "");
+    return m ? m[1] : "other branches";
+  };
   const counts = {
     planned: entries.filter(f => f.status === "planned").length,
     stale: entries.filter(f => f.stale.length).length,
-    archived: features.length - live.length,
+    away: entries.filter(isAway).length,
+    archived: features.length - live.length + D.journeys.filter(j => j.status === "archived").length,
   };
   const plannedIn = j => j.features.filter(id => byId.get(id) && byId.get(id).status === "planned").length;
+  const archivedIn = j => j.features.filter(id => byId.get(id) && byId.get(id).status === "archived").length;
+  const dotClass = f => `d ${f.status}${isAway(f) ? " away" : ""}`;
   const laneClashes = l => l.features.filter(id => clashes[id] && clashes[id].includes(l.branch));
 
   /* State: sel is an entry, focus is a way of looking at the whole field. */
@@ -506,7 +536,7 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
 
   /* Sidebar */
   function symFor(f) {
-    return `<i class="sym${f.status === "planned" ? " ring" : ""}${f.status === "archived" ? " grey" : ""}"></i>`;
+    return `<i class="sym${f.status === "planned" ? " ring" : ""}${f.status === "archived" ? " grey" : ""}${isAway(f) ? " away" : ""}"></i>`;
   }
   function navRow(focus, sym, text, n, extra = "", title = "") {
     return `<button type="button" class="row${S.focus === focus && !S.q ? " on" : ""} ${extra}" data-focus="${esc(focus)}"${title ? ` title="${esc(title)}"` : ""}>${sym}<span class="t">${text}</span>${n}</button>`;
@@ -517,6 +547,7 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     if (navWasSearch) { navWasSearch = false; requestAnimationFrame(() => { $("nav").scrollTop = 0; }); }
     let h = navRow("", `<i class="sym all"></i>`, "All features", `<span class="n">${entries.length}</span>`);
     if (counts.planned) h += navRow("planned", `<i class="sym ring"></i>`, "Planned", `<span class="n">${counts.planned}</span>`);
+    if (counts.away) h += navRow("away", `<i class="sym away"></i>`, "On other branches", `<span class="n">${counts.away}</span>`);
     if (counts.stale) h += navRow("stale", `<i class="sym orange"></i>`, "May be stale", `<span class="n">${counts.stale}</span>`);
     if (counts.archived) h += navRow("archived", `<i class="sym grey"></i>`, "Archived", `<span class="n">${counts.archived}</span>`);
     if (lanes.length) {
@@ -543,7 +574,7 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
       h += js.map(j => {
         const p = plannedIn(j);
         return navRow("j:" + j.id, `<i class="sym line${j.status === "planned" || p ? " planned" : ""}"></i>`, esc(j.name),
-          p ? `<span class="n">${p} to build</span>` : "", "", j.name);
+          p ? `<span class="n">${p} to build</span>` : "", "wrap");
       }).join("");
     }
     return h;
@@ -554,21 +585,32 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
   function search(q) {
     const s = q.toLowerCase();
     const out = [];
+    const scoreOf = (nameRaw, idRaw, text, deep) => {
+      const name = nameRaw.toLowerCase(), id = idRaw.toLowerCase();
+      if (name === s) return 120;
+      if (name.startsWith(s)) return 100;
+      if (name.includes(" " + s)) return 80;
+      if (name.includes(s)) return 60;
+      if (id.includes(s)) return 50;
+      if (text.toLowerCase().includes(s)) return 20;
+      return deep() ? 10 : 0;
+    };
     for (const f of features) {
       if (f.status === "archived" && S.focus !== "archived") continue;
-      const name = f.name.toLowerCase(), id = f.id.toLowerCase();
-      let score = 0;
-      if (name.startsWith(s)) score = 100;
-      else if (name.includes(" " + s)) score = 80;
-      else if (name.includes(s)) score = 60;
-      else if (id.includes(s)) score = 50;
-      else if (f.description.toLowerCase().includes(s)) score = 20;
-      else if (f.files.some(p => p.toLowerCase().includes(s)) || f.symbols.some(x => String(x.name).toLowerCase().includes(s))) score = 10;
-      if (score) out.push([score, f]);
+      const score = scoreOf(f.name, f.id, f.description, () =>
+        f.files.some(p => p.toLowerCase().includes(s)) || f.symbols.some(x => String(x.name).toLowerCase().includes(s)));
+      if (score) out.push([score, { kind: "f", id: f.id, name: f.name, f }]);
+    }
+    for (const j of journeys) {
+      if (j.status === "archived" && S.focus !== "archived") continue;
+      const score = scoreOf(j.name, j.id, j.description + " " + j.purpose, () => j.steps.some(x => String(x).toLowerCase().includes(s)));
+      if (score) out.push([score, { kind: "j", id: j.id, name: j.name, j }]);
     }
     out.sort((a, b) => b[0] - a[0] || a[1].name.length - b[1].name.length);
     return out.map(x => x[1]);
   }
+  const activeHit = () => results[active] || null;
+  const activeFeature = () => { const h = activeHit(); return h && h.kind === "f" ? h.f : null; };
   function mark(text, q) {
     const i = text.toLowerCase().indexOf(q.toLowerCase());
     if (i < 0) return esc(text);
@@ -579,9 +621,12 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     active = Math.min(active, Math.max(0, results.length - 1));
     if (!results.length) return `<div class="results"><p class="none">Nothing matches “${esc(S.q)}”.</p></div>`;
     const shown = results.slice(0, 60);
-    return `<div class="results"><h2 style="margin:6px 10px 4px;font-size:11px;font-weight:600;color:var(--ink-3)">${plural(results.length, "entry", "entries")}</h2>` +
-      shown.map((f, i) => `<button type="button" class="row${i === active ? " active" : ""}" data-f="${esc(f.id)}" data-i="${i}">${symFor(f)}
-        <span class="t">${mark(f.name, S.q)}<span class="sub">${esc(catOf(f.id).title)}</span></span></button>`).join("") + `</div>`;
+    return `<div class="results"><h2 style="margin:6px 10px 4px;font-size:11px;font-weight:600;color:var(--ink-3)">${plural(results.length, "match", "matches")}</h2>` +
+      shown.map((h, i) => h.kind === "j"
+        ? `<button type="button" class="row${i === active ? " active" : ""}" data-focus="j:${esc(h.id)}" data-i="${i}"><i class="sym line${plannedIn(h.j) ? " planned" : ""}"></i>
+        <span class="t">${mark(h.name, S.q)}<span class="sub">Journey through ${plural(h.j.features.length, "feature")}</span></span></button>`
+        : `<button type="button" class="row${i === active ? " active" : ""}" data-f="${esc(h.id)}" data-i="${i}">${symFor(h.f)}
+        <span class="t">${mark(h.name, S.q)}<span class="sub">${esc(catOf(h.id).title)}</span></span></button>`).join("") + `</div>`;
   }
 
   /* Field */
@@ -590,7 +635,7 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     sheet.classList.toggle("named", named);
     sheet.innerHTML = catList.map(c => {
       const n = c.feats.filter(f => f.status !== "archived").length;
-      const dots = c.feats.map(f => `<button type="button" class="d ${esc(f.status)}" data-f="${esc(f.id)}" aria-label="${esc(f.name)}">${named ? `<span class="t"><b>${esc(f.name)}</b>${f.description ? `<small>${esc(f.description)}</small>` : ""}</span>` : ""}</button>`).join("");
+      const dots = c.feats.map(f => `<button type="button" class="${esc(dotClass(f))}" data-f="${esc(f.id)}" aria-label="${esc(f.name)}">${named ? `<span class="t"><b>${esc(f.name)}</b>${f.description ? `<small>${esc(f.description)}</small>` : ""}</span>` : ""}</button>`).join("");
       return `<section class="cat" data-cat="${esc(c.key)}"><h3><button type="button" data-cat="${esc(c.key)}"><span class="t">${esc(c.title)}</span><span class="n">${n}</span></button></h3><div class="dots">${dots}</div></section>`;
     }).join("");
     layout();
@@ -636,7 +681,9 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
       f.uses.forEach(id => add(id, "uses"));
       f.usedBy.forEach(id => add(id, "usedby"));
     } else if (mode === "search") {
-      results.forEach(f => add(f.id, "found"));
+      const h = activeHit();
+      if (h && h.kind === "j") { h.j.features.forEach((id, i) => add(id, i ? "stop" : "stop first")); route = h.j.features; }
+      else results.forEach(r => { if (r.kind === "f") add(r.id, "found"); });
     } else if (mode === "cat") {
       catOf(S.sel).feats.forEach(f => add(f.id, "found"));
     } else if (mode === "j") {
@@ -649,6 +696,8 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
       entries.filter(f => f.status === "planned").forEach(f => add(f.id, "found"));
     } else if (mode === "stale") {
       entries.filter(f => f.stale.length).forEach(f => add(f.id, "stale"));
+    } else if (mode === "away") {
+      entries.filter(isAway).forEach(f => add(f.id, "found"));
     } else if (mode === "archived") {
       features.filter(f => f.status === "archived").forEach(f => add(f.id, "found"));
     }
@@ -656,7 +705,7 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     sheet.classList.toggle("show-archived", mode === "archived" || (mode === "sel" && byId.get(S.sel).status === "archived"));
     for (const el of sheet.querySelectorAll(".d")) {
       const extra = on.get(el.dataset.f);
-      el.className = `d ${byId.get(el.dataset.f).status}${extra !== undefined ? " on" + extra : ""}`;
+      el.className = `${dotClass(byId.get(el.dataset.f))}${extra !== undefined ? " on" + extra : ""}`;
     }
     for (const el of sheet.querySelectorAll(".cat")) el.classList.toggle("hit", hitCats.has(el.dataset.cat));
     drawOverlay(mode, route);
@@ -689,18 +738,32 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
           for (const id of f.usedBy) { const o = centerOf(id); if (o) paths.push(["rel usedby", curve(o, me)]); }
         }
       } else ring.classList.remove("show");
-    } else if (mode === "search" && results[active]) placeRing(results[active].id);
+    } else if (mode === "search" && activeFeature()) placeRing(activeFeature().id);
     else ring.classList.remove("show");
+    const labels = [];
     if (route) {
-      const pts = route.map(centerOf).filter(Boolean);
-      if (pts.length > 1) {
-        let d = `M${pts[0].x},${pts[0].y}`;
-        for (let i = 1; i < pts.length; i++) {
-          const a = pts[i - 1], b = pts[i];
-          const mx = (a.x + b.x) / 2;
-          d += ` C${mx},${a.y} ${mx},${b.y} ${b.x},${b.y}`;
+      const stops = route.map((id, i) => ({ id, i, p: centerOf(id) })).filter(s => s.p);
+      let run = 0;
+      if (stops.length) stops[0].run = 0;
+      if (stops.length > 1) {
+        let d = `M${stops[0].p.x},${stops[0].p.y}`;
+        for (let i = 1; i < stops.length; i++) {
+          const a = stops[i - 1].p, b = stops[i].p;
+          const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+          run += len;
+          stops[i].run = run;
+          if (!len) continue;
+          const k = Math.max(15, len * 0.16);
+          d += ` Q${(a.x + b.x) / 2 + dy / len * k},${(a.y + b.y) / 2 - dx / len * k} ${b.x},${b.y}`;
         }
         paths.push(["route", d]);
+      }
+      const at = new Map();
+      for (const s of stops) { if (!at.has(s.id)) at.set(s.id, { p: s.p, nums: [], run: s.run }); at.get(s.id).nums.push(s.i + 1); }
+      const near = (p, dy) => stops.some(o => Math.abs(o.p.x - p.x) < 6 && Math.abs(o.p.y - (p.y + dy)) < 6);
+      for (const { p, nums, run: r } of at.values()) {
+        const side = named ? "left" : !near(p, -14) && !near(p, -12) ? "above" : !near(p, 14) && !near(p, 12) ? "below" : "left";
+        labels.push({ p, side, text: nums.join(", "), delay: run ? 1 - Math.pow(1 - r / run, 0.4) : 0 });
       }
     }
     const animate = document.body.classList.contains("ready") && !matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -717,6 +780,16 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
         p.style.transition = `stroke-dashoffset ${cls === "route" ? 900 : 520}ms cubic-bezier(0.3, 0.7, 0.2, 1)`;
         p.style.strokeDashoffset = 0;
       }
+    }
+    for (const l of labels) {
+      const t = document.createElementNS(ns, "text");
+      t.setAttribute("class", "num");
+      t.setAttribute("x", l.side === "left" ? l.p.x - 8 : l.p.x);
+      t.setAttribute("y", l.side === "above" ? l.p.y - 7 : l.side === "below" ? l.p.y + 13 : l.p.y + 3.5);
+      t.setAttribute("text-anchor", l.side === "left" ? "end" : "middle");
+      t.textContent = l.text;
+      if (animate) t.style.animationDelay = Math.round(l.delay * 900) + "ms";
+      svg.appendChild(t);
     }
   }
 
@@ -766,9 +839,11 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
 
   function stateLine(f) {
     const p = [];
-    p.push(`<span class="pill">${symFor(f)}${{ active: "Built", planned: "Planned", archived: "Archived" }[f.status] || esc(f.status)}</span>`);
+    if (isAway(f)) p.push(`<span class="pill"><i class="sym away"></i>Built only on other branches</span>`);
+    else p.push(`<span class="pill">${symFor(f)}${{ active: "Built", planned: "Planned", archived: "Archived" }[f.status] || esc(f.status)}</span>`);
     if (f.stale.length) p.push(`<span class="pill orange"><i class="sym orange"></i>May be stale</span>`);
     if (changingIn.has(f.id)) p.push(`<span class="pill ${clashes[f.id] ? "red" : "green"}"><i class="sym" style="background:currentColor"></i>Changing in ${esc(changingIn.get(f.id).join(" and "))}</span>`);
+    if (f.confidence && f.confidence !== "high") p.push(`<span class="pill">Mapped with ${esc(f.confidence)} confidence</span>`);
     return `<div class="state">${p.join("")}</div>`;
   }
 
@@ -777,23 +852,32 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     return `<h4>Links</h4><div class="links">` + links.map(l => {
       const kind = `<span class="k">${esc(l.kind || "link")}${l.note ? ` · ${esc(l.note)}` : ""}</span>`;
       if (!l.url) return `<p>${kind}${esc(l.path)} <span class="quiet">(not found)</span></p>`;
-      const img = l.picture ? `<a href="${esc(l.url)}"><img src="${esc(l.url)}" alt="${esc(l.path)}" loading="lazy"></a>` : "";
-      return `<p>${kind}${img}<a href="${esc(l.url)}">${esc(l.path)}</a></p>`;
+      const img = l.picture ? `<a href="${esc(l.url)}" target="_blank"><img src="${esc(l.url)}" alt="${esc(l.path)}" loading="lazy"></a>` : "";
+      return `<p>${kind}${img}<a href="${esc(l.url)}" target="_blank">${esc(l.path)}</a></p>`;
     }).join("") + `</div>`;
   }
 
-  function featurePage(f) {
-    const c = catOf(f.id);
-    let h = `<p class="eyebrow"><span>${esc(c.title)}</span><code>${esc(f.id)}</code></p><h2>${esc(f.name)}</h2>${stateLine(f)}`;
+  function callouts(f) {
+    let h = "";
+    if (isAway(f)) h += `<p class="callout">Not in this checkout yet. Its code is on ${esc(branchesOf(f))}.</p>`;
     if (f.stale.length) h += `<p class="callout orange">${esc(f.stale.join("; "))}</p>`;
     if (f.message) h += `<p class="callout">${esc(f.message)}</p>`;
     if (f.unfinished) h += `<p class="callout">Unfinished: ${esc(f.unfinished)}</p>`;
+    return h;
+  }
+  function notesBlock(f) {
+    if (!f.notes) return "";
+    const open = expanded.has("notes");
+    let h = `<h4>How it works</h4><p class="notes${open ? "" : " clamp"}">${esc(f.notes)}</p>`;
+    if (!open && f.notes.length > 300) h += `<button type="button" class="more" data-more="notes">More</button>`;
+    return h;
+  }
+  function featurePage(f) {
+    const c = catOf(f.id);
+    let h = `<p class="eyebrow"><span>${esc(c.title)}</span><code>${esc(f.id)}</code></p><h2>${esc(f.name)}</h2>${stateLine(f)}`;
+    h += callouts(f);
     if (f.description) h += `<p class="lede">${esc(f.description)}</p>`;
-    if (f.notes) {
-      const open = expanded.has("notes");
-      h += `<h4>How it works</h4><p class="notes${open ? "" : " clamp"}">${esc(f.notes)}</p>`;
-      if (!open && f.notes.length > 300) h += `<button type="button" class="more" data-more="notes">More</button>`;
-    }
+    h += notesBlock(f);
     h += `<h4><i class="k uses"></i>Uses ${f.uses.length ? `<span>${f.uses.length}</span>` : ""}</h4>${featureList(f.uses, "uses")}`;
     h += `<h4><i class="k usedby"></i>Used by ${f.usedBy.length ? `<span>${f.usedBy.length}</span>` : ""}</h4>${featureList(f.usedBy, "usedby")}`;
     if (f.journeys.length) {
@@ -816,9 +900,12 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
   function categoryPage(c) {
     const feats = c.feats.filter(f => f.status !== "archived");
     const planned = feats.filter(f => f.status === "planned").length;
+    const away = feats.filter(isAway).length;
     let h = `<p class="eyebrow"><span>Part</span><code>${esc(c.key)}</code></p><h2>${esc(c.title)}</h2>`;
-    h += `<p class="quiet" style="margin:0 0 12px">${plural(feats.length, "feature")}${planned ? `, ${planned} planned` : ""}</p>`;
+    h += `<p class="quiet" style="margin:0 0 12px">${plural(feats.length, "feature")}${planned ? `, ${planned} planned` : ""}${away ? `, ${away === feats.length ? "all" : away} built only on other branches` : ""}</p>`;
+    if (c.root) h += callouts(c.root);
     if (c.root && c.root.description) h += `<p class="lede">${esc(c.root.description)}</p>`;
+    if (c.root) h += notesBlock(c.root) + linkList(c.root.links);
     h += `<h4>Features</h4><div class="list">${feats.map(f => item(f, f.stale.length ? `<small class="orange">may be stale</small>` : "")).join("")}</div>`;
     return h;
   }
@@ -826,9 +913,12 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
   function journeyPage(j) {
     const p = plannedIn(j);
     const miss = j.features.filter(id => !byId.has(id)).length;
-    let status = !j.features.length ? "No features yet" : miss ? "Refers to a feature that isn't in the tree" : p ? `${p} of ${j.features.length} still planned` : "Ready";
+    const gone = archivedIn(j);
+    const broken = miss || gone;
+    let status = j.status === "archived" ? "Archived" : !j.features.length ? "No features yet" : miss ? "Refers to a feature that isn't in the tree" : gone ? `Uses ${gone === 1 ? "an archived feature" : plural(gone, "archived feature")}` : p ? `${p} of ${j.features.length} still planned` : "Ready";
+    const fine = !p && !broken && j.status !== "archived";
     let h = `<p class="eyebrow"><span>Journey</span><code>${esc(j.id)}</code></p><h2>${esc(j.name)}</h2>`;
-    h += `<div class="state"><span class="pill${p || miss ? "" : " green"}"><i class="sym line${p ? " planned" : ""}"${p || miss ? "" : ' style="background:currentColor"'}></i>${esc(status)}</span></div>`;
+    h += `<div class="state"><span class="pill${fine ? " green" : broken ? " red" : ""}"><i class="sym line${p ? " planned" : ""}"${fine || broken ? ' style="background:currentColor"' : ""}></i>${esc(status)}</span></div>`;
     if (j.description) h += `<p class="lede">${esc(j.description)}</p>`;
     if (j.purpose) h += `<h4>Why it exists</h4><p class="notes">${esc(j.purpose)}</p>`;
     if (j.steps.length) h += `<h4>How it goes</h4><ol class="steps">${j.steps.map(s => `<li>${esc(s)}</li>`).join("")}</ol>`;
@@ -877,9 +967,17 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
       return `<p class="eyebrow">May be stale</p><h2>${plural(list.length, "entry", "entries")} to check</h2><p class="quiet" style="margin:0 0 4px;font-size:12px">A file is missing, a symbol wasn't found, or the files changed after the entry was written.</p>` +
         groupedList(list, f => `<small class="orange">${esc(f.stale[0])}${f.stale.length > 1 ? ` and ${f.stale.length - 1} more` : ""}</small>`);
     }
+    if (S.focus === "away") {
+      const list = entries.filter(isAway);
+      return `<p class="eyebrow">Only on other branches</p><h2>${plural(list.length, "feature")} not in this checkout yet</h2><p class="quiet" style="margin:0 0 4px;font-size:12px">Built, with their code on branches that aren't merged here.</p>` +
+        groupedList(list, f => `<small>${esc(branchesOf(f))}</small>`);
+    }
     if (S.focus === "archived") {
       const list = features.filter(f => f.status === "archived");
-      return `<p class="eyebrow">Archived</p><h2>${plural(list.length, "feature")} no longer used</h2>` + groupedList(list, () => "");
+      const gone = D.journeys.filter(j => j.status === "archived");
+      let h = `<p class="eyebrow">Archived</p><h2>${plural(list.length + gone.length, "entry", "entries")} no longer used</h2>` + groupedList(list, () => "");
+      if (gone.length) h += `<p class="subhead">Journeys</p><div class="list">${gone.map(j => `<button type="button" class="item" data-focus="j:${esc(j.id)}"><i class="sym line planned"></i><span class="t"><b>${esc(j.name)}</b></span></button>`).join("")}</div>`;
+      return h;
     }
     return null;
   }
@@ -890,23 +988,20 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     }
     const built = entries.filter(f => f.status === "active").length;
     const js = journeys.filter(j => j.status !== "archived");
-    const ready = js.filter(j => !plannedIn(j) && j.features.length).length;
+    const ready = js.filter(j => !plannedIn(j) && !archivedIn(j) && j.features.length && j.features.every(id => byId.has(id))).length;
     const nCats = catList.filter(c => c.feats.some(f => f.status !== "archived")).length;
     let h = `<p class="eyebrow">${esc(D.project)}</p><p class="big">${plural(entries.length, "feature")}</p>`;
-    h += `<p class="lede quiet">${built} built${counts.planned ? ` and ${counts.planned} planned` : ""}, in ${plural(nCats, "part")}${js.length ? `, on ${plural(js.length, "journey")}, ${ready === js.length ? "all ready" : `${ready} of them ready`}` : ""}.</p>`;
+    const builtText = counts.away ? `${built - counts.away} built here, ${counts.away} built only on other branches` : `${built} built`;
+    h += `<p class="lede quiet">${builtText}${counts.planned ? ` and ${counts.planned} planned` : ""}, in ${plural(nCats, "part")}${js.length ? `, on ${plural(js.length, "journey")}, ${ready === js.length ? "all ready" : `${ready} of them ready`}` : ""}.</p>`;
     const facts = [];
-    if (counts.stale) facts.push(`<button type="button" class="item" data-focus="stale"><i class="sym orange"></i><span class="t"><b>${plural(counts.stale, "entry", "entries")} may be stale</b><small>Their files or symbols changed after they were written</small></span></button>`);
     const moving = lanes.filter(l => l.state === "in progress");
     if (moving.length) {
       const nShared = Object.keys(clashes).length;
       facts.push(`<button type="button" class="item" data-focus="l:${esc(moving.sort((a, b) => b.lastActive - a.lastActive)[0].branch)}"><i class="sym green"></i><span class="t"><b>${plural(moving.length, "lane")} changed today</b><small>${nShared ? `${plural(nShared, "feature")} changed in more than one` : "No feature is changed in two of them"}</small></span></button>`);
     }
-    if (counts.planned) facts.push(`<button type="button" class="item" data-focus="planned"><i class="sym ring"></i><span class="t"><b>${plural(counts.planned, "feature")} planned</b><small>Chosen and described, not built yet</small></span></button>`);
     if (facts.length) h += `<div class="facts list">${facts.join("")}</div>`;
     const load = entries.filter(f => f.usedBy.length >= 3).sort((a, b) => b.usedBy.length - a.usedBy.length).slice(0, 5);
     if (load.length && entries.length > 30) h += `<h4>Used most by other features</h4><div class="list">${load.map(f => item(f, `<small>used by ${f.usedBy.length}</small>`)).join("")}</div>`;
-    h += `<div class="legend"><span><i class="sym"></i>Built</span><span><i class="sym ring"></i>Planned</span></div>`;
-    h += `<p class="hint">${named ? "Click a feature to read it." : "Point at a dot to read it here, and click to keep it."} Type to find an entry.</p>`;
     return h;
   }
 
@@ -916,7 +1011,11 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     const back = trail.length ? trail[trail.length - 1] : null;
     if (S.sel && byId.has(S.sel) && !isCategoryRoot(S.sel)) { body = featurePage(byId.get(S.sel)); key = "f:" + S.sel; }
     else if (S.sel && isCategoryRoot(S.sel)) { body = categoryPage(catOf(S.sel)); key = "c:" + S.sel; }
-    else if (S.q && results[active]) { body = featurePage(results[active]); key = "p:" + results[active].id; peek = true; }
+    else if (S.q && activeHit()) {
+      const h = activeHit();
+      body = h.kind === "j" ? journeyPage(h.j) : featurePage(h.f);
+      key = (h.kind === "j" ? "q:" : "p:") + h.id; peek = true;
+    }
     else if (hover && !S.focus && byId.has(hover)) { body = featurePage(byId.get(hover)); key = "p:" + hover; peek = true; }
     else if (S.focus && (body = focusPage())) key = "focus:" + S.focus;
     else { body = overviewPage(); key = "home"; }
@@ -938,7 +1037,7 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     if (st.sel && byId.has(st.sel)) return isCategoryRoot(st.sel) ? catOf(st.sel).title : byId.get(st.sel).name;
     if (st.focus.startsWith("j:") && jById.has(st.focus.slice(2))) return jById.get(st.focus.slice(2)).name;
     if (st.focus.startsWith("l:")) return st.focus.slice(2);
-    return { planned: "Planned", stale: "May be stale", archived: "Archived" }[st.focus] || "Overview";
+    return { planned: "Planned", stale: "May be stale", away: "Only on other branches", archived: "Archived" }[st.focus] || "Overview";
   }
 
   function render(opts = {}) {
@@ -955,6 +1054,7 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     Object.assign(S, next);
     expanded.clear();
     hover = "";
+    clearTimeout(dwell);
     $("tag").classList.remove("show");
     render();
   }
@@ -997,14 +1097,21 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
   });
 
   const field = $("field");
+  let dwell = 0;
   field.addEventListener("mouseover", e => {
     const t = e.target.closest(".d");
     if (!t) return;
     showTag(t.dataset.f);
-    if (!S.sel && !S.focus && !S.q && hover !== t.dataset.f) { hover = t.dataset.f; renderReader(); }
+    clearTimeout(dwell);
+    const id = t.dataset.f;
+    if (!S.sel && !S.focus && !S.q && hover !== id) {
+      dwell = setTimeout(() => { if (!S.sel && !S.focus && !S.q) { hover = id; renderReader(); } }, hover ? 260 : 340);
+    }
   });
-  field.addEventListener("mouseleave", () => $("tag").classList.remove("show"));
-  field.addEventListener("mouseout", e => { if (!e.relatedTarget || !e.relatedTarget.closest || !e.relatedTarget.closest(".d")) $("tag").classList.remove("show"); });
+  field.addEventListener("mouseleave", () => { clearTimeout(dwell); $("tag").classList.remove("show"); });
+  field.addEventListener("mouseout", e => {
+    if (!e.relatedTarget || !e.relatedTarget.closest || !e.relatedTarget.closest(".d")) { clearTimeout(dwell); $("tag").classList.remove("show"); }
+  });
   $("reader").addEventListener("mouseover", e => {
     const t = e.target.closest("[data-f]");
     if (t) showTag(t.dataset.f); else $("tag").classList.remove("show");
@@ -1020,7 +1127,7 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     S.q = q.value.trim(); active = 0;
     $("nav").innerHTML = renderNav();
     paintField(); renderReader(); save();
-    if (results[0]) showTag(results[0].id); else $("tag").classList.remove("show");
+    if (activeFeature()) showTag(activeFeature().id); else $("tag").classList.remove("show");
   });
   q.addEventListener("keydown", e => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -1028,10 +1135,14 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
       active = Math.max(0, Math.min(Math.min(results.length, 60) - 1, active + (e.key === "ArrowDown" ? 1 : -1)));
       $("nav").innerHTML = renderNav();
       const el = $("nav").querySelector(".results .active");
-      if (el) { el.scrollIntoView({ block: "nearest" }); showTag(el.dataset.f); placeRing(el.dataset.f); }
+      if (el) el.scrollIntoView({ block: "nearest" });
+      paintField();
+      if (activeFeature()) showTag(activeFeature().id); else $("tag").classList.remove("show");
       renderReader();
-    } else if (e.key === "Enter" && results[active]) {
-      go({ sel: results[active].id });
+    } else if (e.key === "Enter" && activeHit()) {
+      const h = activeHit();
+      if (h.kind === "j") { trail = []; Object.assign(S, { focus: "j:" + h.id, sel: "", q: "" }); q.value = ""; q.blur(); expanded.clear(); $("tag").classList.remove("show"); render(); }
+      else go({ sel: h.id });
     } else if (e.key === "Escape") {
       e.stopPropagation();
       q.value = ""; S.q = ""; q.blur(); $("tag").classList.remove("show"); render();
@@ -1054,13 +1165,26 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
   });
   let rt;
   window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { layout(); paintField(); }, 80); });
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") location.reload(); });
+  const KEEP = "feature-tree-map:" + location.pathname;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      try {
+        sessionStorage.setItem(KEEP, JSON.stringify({
+          trail, expanded: [...expanded], nav: $("nav").scrollTop, reader: $("reader").scrollTop, field: $("field").scrollTop,
+        }));
+      } catch (err) { /* storage can be unavailable for file:// pages */ }
+    } else location.reload();
+  });
+  let kept = null;
+  try { kept = JSON.parse(sessionStorage.getItem(KEEP) || "null"); sessionStorage.removeItem(KEEP); } catch (err) { kept = null; }
+  if (kept) { trail = Array.isArray(kept.trail) ? kept.trail : []; (kept.expanded || []).forEach(k => expanded.add(k)); }
 
   $("title").textContent = D.project;
   $("updated").textContent = `Updated ${D.generated}`;
   q.value = S.q;
   render({ sheet: true });
-  if (S.q && results[0]) showTag(results[0].id);
+  if (kept) { $("nav").scrollTop = kept.nav || 0; $("field").scrollTop = kept.field || 0; $("reader").scrollTop = kept.reader || 0; }
+  if (S.q && activeFeature()) showTag(activeFeature().id);
   requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add("ready")));
 })();
 </script>
