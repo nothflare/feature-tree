@@ -304,6 +304,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .d.on.planned.uses::after { box-shadow: inset 0 0 0 1.5px var(--blue); }
 .d.on.planned.usedby::after { box-shadow: inset 0 0 0 1.5px var(--purple); }
 .d.on.stop::after { background: var(--blue); }
+.d.on.stop.first::after { box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 28%, transparent); }
 .d.on.stop.planned::after { background: var(--card); box-shadow: inset 0 0 0 2px var(--blue); }
 .d.on.stale::after { background: var(--orange); box-shadow: none; }
 .d.on.lane::after { background: var(--green); }
@@ -356,6 +357,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .pill.green { color: var(--green); background: color-mix(in srgb, var(--green) 12%, transparent); }
 .pill.red { color: var(--red); background: color-mix(in srgb, var(--red) 11%, transparent); }
 .pill .sym { width: 7px; height: 7px; }
+.pill .sym.line { width: 12px; height: 3px; }
 .lede { margin: 0 0 14px; font-size: 13.5px; line-height: 1.55; }
 .quiet { color: var(--ink-2); }
 .callout { margin: 0 0 14px; padding: 8px 12px; border-radius: 8px; font-size: 12px; line-height: 1.5; background: var(--fill); }
@@ -481,9 +483,9 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
   const laneClashes = l => l.features.filter(id => clashes[id] && clashes[id].includes(l.branch));
 
   /* State: sel is an entry, focus is a way of looking at the whole field. */
-  const S = { sel: "", focus: "", q: "", peek: "" };
+  const S = { sel: "", focus: "", q: "" };
   const hash = new URLSearchParams(location.hash.slice(1));
-  for (const k of ["sel", "focus", "q", "peek"]) if (hash.get(k)) S[k] = hash.get(k);
+  for (const k of ["sel", "focus", "q"]) if (hash.get(k)) S[k] = hash.get(k);
   if (hash.get("theme")) document.documentElement.classList.add(hash.get("theme"));
   let trail = [];
   let hover = "";
@@ -506,8 +508,10 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
   function navRow(focus, sym, text, n, extra = "") {
     return `<button type="button" class="row${S.focus === focus && !S.q ? " on" : ""} ${extra}" data-focus="${esc(focus)}">${sym}<span class="t">${text}</span>${n}</button>`;
   }
+  let navWasSearch = false;
   function renderNav() {
-    if (S.q) return renderResults();
+    if (S.q) { navWasSearch = true; return renderResults(); }
+    if (navWasSearch) { navWasSearch = false; requestAnimationFrame(() => { $("nav").scrollTop = 0; }); }
     let h = navRow("", `<i class="sym all"></i>`, "All features", `<span class="n">${entries.length}</span>`);
     if (counts.planned) h += navRow("planned", `<i class="sym ring"></i>`, "Planned", `<span class="n">${counts.planned}</span>`);
     if (counts.stale) h += navRow("stale", `<i class="sym orange"></i>`, "May be stale", `<span class="n">${counts.stale}</span>`);
@@ -634,7 +638,7 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
       catOf(S.sel).feats.forEach(f => add(f.id, "found"));
     } else if (mode === "j") {
       const j = jById.get(S.focus.slice(2));
-      if (j) { j.features.forEach(id => add(id, "stop")); route = j.features; }
+      if (j) { j.features.forEach((id, i) => add(id, i ? "stop" : "stop first")); route = j.features; }
     } else if (mode === "l") {
       const l = laneBy.get(S.focus.slice(2));
       if (l) l.features.forEach(id => add(id, clashes[id] && clashes[id].includes(l.branch) ? "clash" : "lane"));
@@ -895,7 +899,7 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     if (counts.planned) facts.push(`<button type="button" class="item" data-focus="planned"><i class="sym ring"></i><span class="t"><b>${plural(counts.planned, "feature")} planned</b><small>Chosen and described, not built yet</small></span></button>`);
     if (facts.length) h += `<div class="facts list">${facts.join("")}</div>`;
     const load = entries.filter(f => f.usedBy.length >= 3).sort((a, b) => b.usedBy.length - a.usedBy.length).slice(0, 5);
-    if (load.length && entries.length > 30) h += `<h4>What most of it rests on</h4><div class="list">${load.map(f => item(f, `<small>used by ${f.usedBy.length}</small>`)).join("")}</div>`;
+    if (load.length && entries.length > 30) h += `<h4>Used most by other features</h4><div class="list">${load.map(f => item(f, `<small>used by ${f.usedBy.length}</small>`)).join("")}</div>`;
     h += `<div class="legend"><span><i class="sym"></i>Built</span><span><i class="sym ring"></i>Planned</span></div>`;
     h += `<p class="hint">${named ? "Click a feature to read it." : "Point at a dot to read it here, and click to keep it."} Type to find an entry.</p>`;
     return h;
@@ -908,7 +912,7 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     if (S.sel && byId.has(S.sel) && !isCategoryRoot(S.sel)) { body = featurePage(byId.get(S.sel)); key = "f:" + S.sel; }
     else if (S.sel && isCategoryRoot(S.sel)) { body = categoryPage(catOf(S.sel)); key = "c:" + S.sel; }
     else if (S.q && results[active]) { body = featurePage(results[active]); key = "p:" + results[active].id; peek = true; }
-    else if ((hover || S.peek) && byId.has(hover || S.peek)) { body = featurePage(byId.get(hover || S.peek)); key = "p:" + (hover || S.peek); peek = true; }
+    else if (hover && byId.has(hover)) { body = featurePage(byId.get(hover)); key = "p:" + hover; peek = true; }
     else if (S.focus && (body = focusPage())) key = "focus:" + S.focus;
     else { body = overviewPage(); key = "home"; }
     let bar = "";
@@ -953,7 +957,12 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
   document.addEventListener("click", e => {
     const t = e.target.closest("[data-f],[data-focus],[data-cat],[data-more],[data-back],[data-close],[data-unsel]");
     if (!t) {
-      if (e.target.closest("#field") && (S.sel || S.focus)) { trail = []; Object.assign(S, { sel: "" }); if (!S.sel) S.focus = S.focus; S.sel = ""; render(); }
+      if (e.target.closest("#field") && (S.sel || S.focus)) {
+        trail = [];
+        if (S.sel) S.sel = ""; else S.focus = "";
+        renderReader.dir = "back";
+        render();
+      }
       return;
     }
     if (t.dataset.more) { expanded.add(t.dataset.more); renderReader(); return; }
@@ -1045,8 +1054,7 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
   $("updated").textContent = `Updated ${D.generated}`;
   q.value = S.q;
   render({ sheet: true });
-  if (S.peek) showTag(S.peek);
-  else if (S.q && results[0]) showTag(results[0].id);
+  if (S.q && results[0]) showTag(results[0].id);
   requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add("ready")));
 })();
 </script>
