@@ -1,9 +1,11 @@
 # feature_tree/embeddings.py
-"""Semantic search using ChromaDB + OpenRouter API for embeddings."""
+"""Semantic search: embeddings from an OpenRouter model, stored in the project's SQLite file."""
 
 import hashlib
 import json
 import os
+import shutil
+import sqlite3
 import time
 import threading
 from datetime import datetime, timedelta, UTC
@@ -11,13 +13,10 @@ from pathlib import Path
 from typing import Optional, Callable, TYPE_CHECKING
 
 import httpx
+import numpy as np
 
 if TYPE_CHECKING:
     from feature_tree.db import FeatureDB
-
-# Lazy imports for optional dependencies
-_chroma_client = None
-_chroma_available = None
 
 # Background embedding worker
 _embed_worker: threading.Thread = None
@@ -207,18 +206,6 @@ def queue_embed_workflow(db, workflow_id: str) -> bool:
     return db.queue_embed_job("workflow", workflow_id)
 
 
-def _check_chroma_available() -> bool:
-    """Check if chromadb is available."""
-    global _chroma_available
-    if _chroma_available is None:
-        try:
-            import chromadb
-            _chroma_available = True
-        except ImportError:
-            _chroma_available = False
-    return _chroma_available
-
-
 def _get_api_key() -> str:
     """The embedding API key, or "" when none is set.
 
@@ -248,74 +235,82 @@ def get_embedding_config() -> dict:
     }
 
 
-def get_chroma_client(db_path: Path):
-    """Get or create ChromaDB client for the given path."""
-    global _chroma_client
-
-    if not _check_chroma_available():
-        return None
-
-    import chromadb
-
-    chroma_path = db_path / "chroma"
-    chroma_path.mkdir(exist_ok=True)
-
-    # Create new client if path changed or not initialized
-    if _chroma_client is None:
-        _chroma_client = chromadb.PersistentClient(path=str(chroma_path))
-
-    return _chroma_client
+ITEM_TABLES = {"feature": "features", "workflow": "workflows"}
 
 
-def collection_name(kind: str, model: str) -> str:
-    """The Chroma collection for one kind of item ("features" or "workflows") and one model.
-
-    Vectors from different models can't be compared, and usually differ in size,
-    so each model gets its own collection.
-    """
-    digest = hashlib.sha1(model.encode("utf-8")).hexdigest()[:12]
-    return f"{kind}-{digest}"
+def _item_type(kind: str) -> str:
+    """Accept "feature", "features", "workflow" or "workflows"."""
+    return "feature" if kind.startswith("feature") else "workflow"
 
 
-def get_collection(client, kind: str, model: str):
-    return client.get_or_create_collection(
-        collection_name(kind, model), metadata={"model": model}, embedding_function=None
+def _connect(db_path: Path) -> sqlite3.Connection:
+    """A connection to the project's database for reading and writing vectors."""
+    conn = sqlite3.connect(str(db_path / "features.db"), timeout=15)
+    conn.execute(EMBEDDINGS_TABLE_SQL)
+    return conn
+
+
+EMBEDDINGS_TABLE_SQL = """
+    CREATE TABLE IF NOT EXISTS embeddings (
+        item_type  TEXT NOT NULL,
+        item_id    TEXT NOT NULL,
+        model      TEXT NOT NULL,
+        text_hash  TEXT NOT NULL,
+        vector     BLOB NOT NULL,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (item_type, item_id, model)
     )
+"""
 
 
-def drop_other_collections(client, model: str) -> list[str]:
-    """Delete collections built with other models, including the unversioned v3 ones."""
-    keep = {collection_name("features", model), collection_name("workflows", model)}
-    dropped = []
-    for collection in client.list_collections():
-        name = getattr(collection, "name", collection)
-        is_ours = name in ("features", "workflows") or name.startswith(("features-", "workflows-"))
-        if is_ours and name not in keep:
-            client.delete_collection(name)
-            dropped.append(name)
-    return dropped
+def text_hash(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def item_text(item_type: str, item: dict) -> str:
+    return feature_to_text(item) if item_type == "feature" else workflow_to_text(item)
 
 
 def sync_index(db, db_path: Path) -> int:
-    """Queue every active item that the current model's index doesn't have yet.
+    """Queue every active item whose vector for the current model is missing or out of date.
 
-    This rebuilds the index after a model change, and embeds items that were
-    added while no API key was set. Returns the number of items queued.
+    This rebuilds the index after a model change, embeds items that were added
+    while no API key was set, and catches text that changed while no worker ran.
+    Vectors from other models are deleted. Returns the number of items queued.
     """
     config = get_embedding_config()
     if not config.get("api_key"):
         return 0
-    client = get_chroma_client(db_path)
-    if client is None:
-        return 0
 
-    drop_other_collections(client, config["model"])
+    # ChromaDB held the vectors before v5; its folder is a cache nothing reads any more.
+    shutil.rmtree(db_path / "chroma", ignore_errors=True)
+
+    conn = _connect(db_path)
+    try:
+        with conn:
+            conn.execute("DELETE FROM embeddings WHERE model != ?", (config["model"],))
+            for item_type, table in ITEM_TABLES.items():
+                conn.execute(
+                    f"DELETE FROM embeddings WHERE item_type = ? AND item_id NOT IN (SELECT id FROM {table})",
+                    (item_type,),
+                )
+        stored = {
+            (row[0], row[1]): row[2]
+            for row in conn.execute(
+                "SELECT item_type, item_id, text_hash FROM embeddings WHERE model = ?", (config["model"],)
+            )
+        }
+    finally:
+        conn.close()
+
     queued = 0
-    for item_type, kind in (("feature", "features"), ("workflow", "workflows")):
-        indexed = set(get_collection(client, kind, config["model"]).get(include=[])["ids"])
-        for item_id in db.list_active_ids(item_type):
-            if item_id not in indexed and db.queue_embed_job(item_type, item_id):
-                queued += 1
+    for item_type, table in ITEM_TABLES.items():
+        rows = db.conn.execute(f"SELECT * FROM {table} WHERE status != 'archived'").fetchall()
+        for row in rows:
+            item = dict(row)
+            if stored.get((item_type, item["id"])) != text_hash(item_text(item_type, item)):
+                if db.queue_embed_job(item_type, item["id"]):
+                    queued += 1
     return queued
 
 
@@ -382,16 +377,22 @@ def get_embedding(text: str, config: dict = None, input_type: str = "document") 
 
 
 def index_count(kind: str, db_path: Path) -> Optional[int]:
-    """How many items the current model's index holds, or None if it can't be read."""
+    """How many active items have a vector for the current model, or None if unknown."""
     config = get_embedding_config()
     if not config.get("api_key"):
         return None
-    client = get_chroma_client(db_path)
-    if client is None:
-        return None
+    item_type = _item_type(kind)
     try:
-        return get_collection(client, kind, config["model"]).count()
-    except Exception:
+        conn = _connect(db_path)
+        try:
+            return conn.execute(
+                f"SELECT COUNT(*) FROM embeddings e JOIN {ITEM_TABLES[item_type]} t ON t.id = e.item_id "
+                "WHERE e.item_type = ? AND e.model = ? AND t.status != 'archived'",
+                (item_type, config["model"]),
+            ).fetchone()[0]
+        finally:
+            conn.close()
+    except sqlite3.Error:
         return None
 
 
@@ -457,70 +458,52 @@ def workflow_to_text(workflow: dict) -> str:
     return " ".join(filter(None, parts))
 
 
-def embed_feature(feature: dict, db_path: Path) -> bool:
-    """Add or update feature embedding in ChromaDB.
+def embed_item(item_type: str, item: dict, db_path: Path) -> bool:
+    """Store the item's vector for the current model. False if no API key is set.
 
-    Returns True if successful, False if embeddings not available.
+    Skips the API call when the stored vector was made from the same text.
+    Raises SemanticSearchUnavailable when the embedding request fails.
     """
-    # Check API key FIRST - skip ChromaDB entirely if no key
     config = get_embedding_config()
     if not config.get("api_key"):
         return False
 
-    text = feature_to_text(feature)
-    embedding = request_embedding(text, config)
+    text = item_text(item_type, item)
+    digest = text_hash(text)
+    conn = _connect(db_path)
+    try:
+        row = conn.execute(
+            "SELECT text_hash FROM embeddings WHERE item_type = ? AND item_id = ? AND model = ?",
+            (item_type, item["id"], config["model"]),
+        ).fetchone()
+        if row and row[0] == digest:
+            return True
+        vector = np.asarray(request_embedding(text, config, input_type="document"), dtype=np.float32)
+        with conn:
+            conn.execute(
+                """INSERT INTO embeddings (item_type, item_id, model, text_hash, vector, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT (item_type, item_id, model) DO UPDATE SET
+                       text_hash = excluded.text_hash, vector = excluded.vector,
+                       updated_at = excluded.updated_at""",
+                (item_type, item["id"], config["model"], digest, vector.tobytes(),
+                 datetime.now(UTC).isoformat()),
+            )
+        return True
+    finally:
+        conn.close()
 
-    # Only NOW touch ChromaDB
-    client = get_chroma_client(db_path)
-    if client is None:
-        return False
 
-    collection = get_collection(client, "features", config["model"])
-
-    collection.upsert(
-        ids=[feature["id"]],
-        embeddings=[embedding],
-        documents=[text],
-        metadatas=[{
-            "status": feature.get("status", "planned"),
-            "being_modified": feature.get("being_modified", "none"),
-        }],
-    )
-
-    return True
+def embed_feature(feature: dict, db_path: Path) -> bool:
+    return embed_item("feature", feature, db_path)
 
 
 def embed_workflow(workflow: dict, db_path: Path) -> bool:
-    """Add or update workflow embedding in ChromaDB."""
-    # Check API key FIRST - skip ChromaDB entirely if no key
-    config = get_embedding_config()
-    if not config.get("api_key"):
-        return False
-
-    text = workflow_to_text(workflow)
-    embedding = request_embedding(text, config)
-
-    # Only NOW touch ChromaDB
-    client = get_chroma_client(db_path)
-    if client is None:
-        return False
-
-    collection = get_collection(client, "workflows", config["model"])
-
-    collection.upsert(
-        ids=[workflow["id"]],
-        embeddings=[embedding],
-        documents=[text],
-        metadatas=[{
-            "status": workflow.get("status", "planned"),
-        }],
-    )
-
-    return True
+    return embed_item("workflow", workflow, db_path)
 
 
 def _semantic_search(kind: str, query: str, db_path: Path, n_results: int) -> list[str]:
-    """IDs of the closest active items. [] when no key is set or the index is empty.
+    """IDs of the closest active items. [] when no key is set or nothing is indexed yet.
 
     Raises SemanticSearchUnavailable when a key is set but the search can't run.
     """
@@ -528,26 +511,31 @@ def _semantic_search(kind: str, query: str, db_path: Path, n_results: int) -> li
     if not config.get("api_key"):
         return []
 
-    client = get_chroma_client(db_path)
-    if client is None:
-        raise SemanticSearchUnavailable("chromadb isn't installed")
+    item_type = _item_type(kind)
     try:
-        collection = get_collection(client, kind, config["model"])
-        if collection.count() == 0:
-            return []
-    except Exception as e:
-        raise SemanticSearchUnavailable(f"the search index couldn't be opened ({type(e).__name__})") from e
+        conn = _connect(db_path)
+        try:
+            rows = conn.execute(
+                f"SELECT e.item_id, e.vector FROM embeddings e "
+                f"JOIN {ITEM_TABLES[item_type]} t ON t.id = e.item_id "
+                "WHERE e.item_type = ? AND e.model = ? AND t.status != 'archived'",
+                (item_type, config["model"]),
+            ).fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error as e:
+        raise SemanticSearchUnavailable(f"the vector table couldn't be read ({e})") from e
+    if not rows:
+        return []
 
-    embedding = request_embedding(query, config, input_type="query")
-    try:
-        results = collection.query(
-            query_embeddings=[embedding],
-            n_results=n_results,
-            where={"status": {"$ne": "archived"}},
-        )
-    except Exception as e:
-        raise SemanticSearchUnavailable(f"the search index failed ({type(e).__name__}: {str(e)[:100]})") from e
-    return results["ids"][0] if results["ids"] else []
+    query_vector = np.asarray(request_embedding(query, config, input_type="query"), dtype=np.float32)
+    vectors = [np.frombuffer(blob, dtype=np.float32) for _, blob in rows]
+    keep = [i for i, v in enumerate(vectors) if v.shape == query_vector.shape]
+    if not keep:
+        raise SemanticSearchUnavailable("the stored vectors don't match the model's vector size")
+    matrix = np.vstack([vectors[i] for i in keep])
+    scores = matrix @ query_vector / (np.linalg.norm(matrix, axis=1) * np.linalg.norm(query_vector) + 1e-12)
+    return [rows[keep[i]][0] for i in np.argsort(-scores)[:n_results]]
 
 
 def search_features_semantic(query: str, db_path: Path, n_results: int = 10) -> list[str]:
@@ -560,39 +548,22 @@ def search_workflows_semantic(query: str, db_path: Path, n_results: int = 10) ->
     return _semantic_search("workflows", query, db_path, n_results)
 
 
-def delete_feature_embedding(feature_id: str, db_path: Path) -> bool:
-    """Remove feature from ChromaDB."""
-    # Check API key FIRST - skip ChromaDB entirely if no key
-    config = get_embedding_config()
-    if not config.get("api_key"):
+def delete_embedding(item_type: str, item_id: str, db_path: Path) -> bool:
+    """Remove an item's vectors for every model."""
+    if not (db_path / "features.db").exists():
         return False
-
-    client = get_chroma_client(db_path)
-    if client is None:
-        return False
-
+    conn = _connect(db_path)
     try:
-        collection = get_collection(client, "features", config["model"])
-        collection.delete(ids=[feature_id])
+        with conn:
+            conn.execute("DELETE FROM embeddings WHERE item_type = ? AND item_id = ?", (item_type, item_id))
         return True
-    except Exception:
-        return False
+    finally:
+        conn.close()
+
+
+def delete_feature_embedding(feature_id: str, db_path: Path) -> bool:
+    return delete_embedding("feature", feature_id, db_path)
 
 
 def delete_workflow_embedding(workflow_id: str, db_path: Path) -> bool:
-    """Remove workflow from ChromaDB."""
-    # Check API key FIRST - skip ChromaDB entirely if no key
-    config = get_embedding_config()
-    if not config.get("api_key"):
-        return False
-
-    client = get_chroma_client(db_path)
-    if client is None:
-        return False
-
-    try:
-        collection = get_collection(client, "workflows", config["model"])
-        collection.delete(ids=[workflow_id])
-        return True
-    except Exception:
-        return False
+    return delete_embedding("workflow", workflow_id, db_path)

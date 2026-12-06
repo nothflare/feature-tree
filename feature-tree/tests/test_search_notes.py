@@ -12,7 +12,6 @@ def fake_embedding(text, config=None):
 
 @pytest.fixture
 def project(monkeypatch, tmp_path):
-    monkeypatch.setattr(embeddings, "_chroma_client", None)
     monkeypatch.setenv("FT_EMBEDDING_API_KEY", "test-key")
     monkeypatch.delenv("FT_EMBEDDING_MODEL", raising=False)
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
@@ -25,11 +24,13 @@ def project(monkeypatch, tmp_path):
 
 
 def index(db, path, feature_id):
-    config = embeddings.get_embedding_config()
-    client = embeddings.get_chroma_client(path)
-    collection = embeddings.get_collection(client, "features", config["model"])
-    collection.upsert(ids=[feature_id], embeddings=[fake_embedding(feature_id)],
-                      documents=[feature_id], metadatas=[{"status": "planned"}])
+    """Store a vector for one feature, as the background worker would."""
+    original = embeddings.request_embedding
+    embeddings.request_embedding = lambda text, config, input_type="document": fake_embedding(text)
+    try:
+        embeddings.embed_feature(db.get_feature(feature_id), path)
+    finally:
+        embeddings.request_embedding = original
 
 
 def test_rejected_key_is_explained(monkeypatch, project):

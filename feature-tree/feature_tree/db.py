@@ -127,6 +127,17 @@ class FeatureDB:
                 id, name, description, purpose, depends_on, steps
             );
 
+            -- Vectors for semantic search, one per item and model
+            CREATE TABLE IF NOT EXISTS embeddings (
+                item_type  TEXT NOT NULL,
+                item_id    TEXT NOT NULL,
+                model      TEXT NOT NULL,
+                text_hash  TEXT NOT NULL,
+                vector     BLOB NOT NULL,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (item_type, item_id, model)
+            );
+
             -- Embedding job queue (persistent, survives restarts)
             CREATE TABLE IF NOT EXISTS embedding_queue (
                 id            INTEGER PRIMARY KEY AUTOINCREMENT,
