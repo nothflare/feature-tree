@@ -200,6 +200,13 @@ def _checker() -> Checker:
     return Checker(session_dir())
 
 
+def _heading(entry: dict) -> str:
+    """"ID [status]", plus the unfinished-work marker when there is one."""
+    unfinished = entry.get("being_modified")
+    marker = f" [{unfinished}]" if unfinished and unfinished != "none" else ""
+    return f"{entry['id']} [{entry.get('status') or 'planned'}]{marker}"
+
+
 def _freshness_lines(feature: dict, checker: Checker) -> list[str]:
     if not json.loads(feature.get("files") or "[]") and not json.loads(feature.get("code_symbols") or "[]"):
         return []
@@ -619,7 +626,7 @@ def get_feature(id: str) -> str:
         uses_ids = json.loads(f.get("uses") or "[]")
 
         # Build compact output
-        lines = [f"{f['id']} [{f.get('status', 'planned')}] [{f.get('being_modified', 'none')}]"]
+        lines = [_heading(f), f["name"]]
 
         if f.get("important_message"):
             lines.append(f"⚠️ {f['important_message']}")
@@ -839,7 +846,7 @@ def get_workflow(id: str) -> str:
             return '{"ok":false,"error":"not found"}'
 
         # Build compact output like get_feature()
-        lines = [f"{w['id']} [{w.get('status', 'planned')}] [{w.get('being_modified', 'none')}]"]
+        lines = [_heading(w), w["name"]]
 
         if w.get("important_message"):
             lines.append(f"⚠️ {w['important_message']}")

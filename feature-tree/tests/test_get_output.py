@@ -36,3 +36,13 @@ def test_search_results_include_the_start_of_the_description(monkeypatch, tmp_pa
     assert '"description": "User signs in. User signs in.' in mcp_server.search_features("login")
     assert "…" in mcp_server.search_features("login")
     assert '"description": "Short journey"' in mcp_server.search_workflows("login")
+
+
+def test_get_shows_the_name_and_unfinished_work_only_when_set(monkeypatch, tmp_path):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    mcp_server.add_feature(id="AUTH.login", name="User Login")
+    mcp_server.add_feature(id="AUTH.totp", name="One-time codes", being_modified="building")
+    assert mcp_server.get_feature("AUTH.login").splitlines()[:2] == ["AUTH.login [planned]", "User Login"]
+    assert mcp_server.get_feature("AUTH.totp").splitlines()[0] == "AUTH.totp [planned] [building]"
+    mcp_server.add_workflow(id="USER.sign_in", name="Sign in")
+    assert mcp_server.get_workflow("USER.sign_in").splitlines()[:2] == ["USER.sign_in [planned]", "Sign in"]
