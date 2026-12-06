@@ -21,6 +21,14 @@ SERVER_INSTRUCTIONS = """
 
 Feature Tree connects human intent to code. Workflows are user journeys (broad context). Features are atomic code units (focused context). Both persist across sessions in the project's `.feat-tree/` folder.
 
+## What to record
+
+Feature Tree records what has converged, so agents don't have to rediscover it.
+
+- When a direction is chosen, add it as a `planned` feature or workflow, described by that direction.
+- When an implementation run is done and its checks pass, record the files, code symbols and dependencies, and set the status to `active`.
+- Don't record prototypes, design alternatives or work in progress. They change too fast; keep them in the conversation and the briefs.
+
 ## Working with it
 
 - Search before implementing: `search_workflows` for the journey, then `search_features`. Semantic search finds related concepts, not just keywords: "auth" finds login, session and credentials.
@@ -29,6 +37,8 @@ Feature Tree connects human intent to code. Workflows are user journeys (broad c
 - After implementing, record the files, code symbols and dependencies with `update_feature`, and set the status to `active`.
 - To write many entries at once, for example when mapping a codebase or recording a run that touched several features, use `index` with a list instead of one call per entry.
 - `.feat-tree/map.html` is a visual map for the user, rewritten on every change. `map` returns its path; open it in a browser when the user wants to see the map.
+- `get_feature` and search say when an entry may be stale (a file missing, a symbol not found, or files changed since the entry was written) and when its code is only on other branches. After confirming an entry still matches the code, call `update_feature(id, checked=True)`.
+- Every git worktree of a repository shares the main checkout's map, and paths are stored relative to the project, so agents in different worktrees write to one map.
 
 ## Projects without a feature tree
 

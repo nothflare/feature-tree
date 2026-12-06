@@ -119,27 +119,29 @@ After collecting all subagent results:
 
 ### Step 1.4: Save to Database
 
-For each synthesized feature:
+Write the synthesized features with one `index` call per module (or one for everything), not one call per feature. Existing IDs are updated, new ones created:
 
 ```python
-add_feature(
-    id="AUTH.login",
-    name="User Login",
-    description="Validates credentials, creates session",
-    confidence="MEDIUM",
-    uses=["INFRA.rate_limiter"]  # from cross_refs
-)
-
-update_feature(
-    id="AUTH.login",
-    files=["src/auth/login.ts", "src/auth/session.ts"],
-    code_symbols=[
-        {"name": "handleLogin", "location": "src/auth/login.ts"},
-        {"name": "createSession", "location": "src/auth/session.ts"},
-        {"name": "validateCredentials", "location": "src/auth/login.ts"},
-    ]
-)
+index(features=[
+    {
+        "id": "AUTH.login",
+        "name": "User Login",
+        "description": "Validates credentials, creates session",
+        "status": "active",
+        "confidence": "MEDIUM",
+        "uses": ["INFRA.rate_limiter"],  # from cross_refs
+        "files": ["src/auth/login.ts", "src/auth/session.ts"],
+        "code_symbols": [
+            {"name": "handleLogin", "location": "src/auth/login.ts"},
+            {"name": "createSession", "location": "src/auth/session.ts"},
+            {"name": "validateCredentials", "location": "src/auth/login.ts"},
+        ],
+    },
+    # ... the rest of the module's features
+])
 ```
+
+The result lists what was created and updated, skipped entries with the reason, and warnings about `uses` that point to unknown IDs.
 
 ### Step 1.5: User Checkpoint
 
@@ -255,26 +257,22 @@ Transform raw traces to clean flows:
 ["AUTH.login", "INFRA.rate_limiter", "DB.user_find", "AUTH.session_create"]
 ```
 
-**Synthesized workflow:**
+**Synthesized workflow** (write all workflows in one `index` call):
 ```python
-add_workflow(
-    id="AUTH.login_flow",
-    name="User Login Flow",
-    description="User submits credentials and receives session",
-    depends_on=["AUTH.login", "AUTH.session_create"],  # exclude INFRA internals
-    confidence="MEDIUM",
-    mermaid="""
-graph TD
-    A[User submits credentials] --> B[AUTH.login]
-    B --> C[AUTH.session_create]
-    C --> D[User logged in]
-"""
-)
+index(workflows=[{
+    "id": "AUTH.login_flow",
+    "name": "User Login Flow",
+    "description": "User submits credentials and receives session",
+    "status": "active",
+    "depends_on": ["AUTH.login", "AUTH.session_create"],  # exclude INFRA internals
+    "steps": ["User submits credentials", "Credentials are checked", "A session is created"],
+    "confidence": "MEDIUM",
+}])
 ```
 
 **Synthesis rules:**
 - Collapse INFRA.* into parent feature (implementation detail)
-- Use feature IDs in mermaid, not function names
+- List the features in the order the journey passes through them; the visual map draws them in that order
 - Human-readable flow names and descriptions
 
 ### Step 2.5: Coverage Check

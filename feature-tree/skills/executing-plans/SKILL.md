@@ -30,9 +30,9 @@ That's it. The complexity is in the plan. This skill just executes.
 
 For each commit group:
 
-1. Mark features as `being_modified=building` if big/complex
-2. Write the code
-3. Keep changes focused — only what's in this commit group
+1. Write the code
+2. Keep changes focused — only what's in this commit group
+3. When the group's code is done and its tests pass, record it in Feature Tree: files, symbols, dependencies, status `active`. Use `index` when the group touched several features
 
 ## Test REAL
 

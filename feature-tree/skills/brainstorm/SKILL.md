@@ -241,10 +241,12 @@ Write to `docs/plans/YYYY-MM-DD-<topic>.md`
 
 ### 2. Create in Feature Tree
 
-Create the features first, as `planned`, then the workflows that depend on them:
+Record the chosen direction only, not the alternatives that were considered. Write the features as `planned` and the workflows that depend on them in one `index` call; features are written first:
 ```
-add_feature(id="...", name="...", description="...", technical_notes="...", uses=[...])
-add_workflow(id="...", name="...", description="...", purpose="...", steps=[...], depends_on=[...])
+index(
+    features=[{"id": "...", "name": "...", "description": "...", "technical_notes": "...", "uses": [...]}],
+    workflows=[{"id": "...", "name": "...", "description": "...", "purpose": "...", "steps": [...], "depends_on": [...]}],
+)
 ```
 
 ### 3. Sync to Memory

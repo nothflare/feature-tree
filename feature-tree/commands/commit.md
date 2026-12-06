@@ -3,7 +3,7 @@ description: "Commit and record the commit, files and symbols in Feature Tree. O
 ---
 
 1. Stage and commit current changes with a descriptive message. Don't push.
-2. Call update_feature() to record:
+2. Record in Feature Tree, with update_feature() for one feature or index() for several:
    - The commit hash(es) for the feature you worked on
    - Any new code_symbols discovered
    - Any new files touched
