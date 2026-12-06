@@ -176,59 +176,11 @@ Marks unfinished work, so the next session or agent knows to continue it. The se
 | Skill | Purpose |
 |-------|---------|
 | `/feature-tree:brainstorm` | Design through Discovery → Product → Design → Specification |
-| `/feature-tree:ralph-execute` | Autonomous overnight execution with subagents |
 | `/feature-tree:executing-plans` | Execute plans with commits between tasks |
 | `/feature-tree:commit` | Commit with feature tree update |
 | `/feature-tree:bootstrap` | Discover features from existing codebase |
 | `/ft-mem:handoff` | Save context before /clear |
 | `/ft-mem:brainstorm-sync` | Sync brainstorm discoveries to memory |
-
-## Autonomous Execution (Ralph)
-
-Sleep while your app gets built.
-
-### The Architecture
-
-Based on the Viable System Model:
-
-```
-System 5 (Policy)       = Design files — what to build
-System 4 (Intelligence) = Human — strategic decisions
-System 3 (Management)   = Main agent — orchestrates everything
-System 1 (Operations)   = Subagents — fresh context workers
-```
-
-**Key insight:** Main agent stays alive, subagents get fresh context each time. No context degradation.
-
-### The Loop
-
-```
-/ralph-execute
-    ↓
-Pre-flight check (verify ALL deps before human leaves)
-    ↓
-For each planned feature:
-    Implementer (opus) → builds, writes test spec
-    Tester (sonnet) → runs REAL tests
-    Reviewer (opus) → quality/security/design gate
-    ↓
-    Pass → feature active, next
-    Fail → retry (max 3), then log blocker
-    ↓
-Test workflows end-to-end
-    ↓
-Human wakes up to working app or clear blockers
-```
-
-### Subagents
-
-| Agent | Model | Purpose |
-|-------|-------|---------|
-| `implementer` | opus | Implement features, update Feature Tree, write test specs |
-| `tester` | sonnet | Run REAL tests, report pass/fail (cheaper) |
-| `reviewer` | opus | Quality, security, design review |
-
-Feature Tree is the shared memory between agents. No custom state management needed.
 
 ## Storage
 
@@ -245,12 +197,6 @@ Feature Tree is the shared memory between agents. No custom state management nee
 │   ├── user.md
 │   ├── scope.md
 │   └── decisions.md
-└── ralph/           # Autonomous execution artifacts
-    ├── handoff/     # Implementer → Implementer continuation
-    ├── test-spec/   # What to test
-    ├── test-results/# Raw test output
-    ├── review/      # Review findings
-    └── blockers/    # Stuck after retries
 ```
 
 ## Requirements
