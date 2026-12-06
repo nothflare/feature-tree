@@ -91,20 +91,21 @@ Jump straight to the right context. Prevents duplicates, prevents hallucination,
 
 ### Semantic Search Setup (Optional)
 
-Without API key, falls back to keyword search. Still works, just less semantic.
+Without an API key, search falls back to keyword matching, and search results say so in their first line.
 
-```json
-// ~/.claude/settings.json
-{
-  "env": {
-    "FT_EMBEDDING_API_KEY": "sk-or-..."
-  }
-}
+Set an OpenRouter key in the plugin's settings. Claude Code keeps it in secure storage:
+
 ```
+/plugin configure feature-tree@feature-tree
+```
+
+Then run `/reload-plugins` or restart Claude Code.
+
+You can also set the key and the other options as environment variables, for example in the `env` block of `~/.claude/settings.json`. `FT_EMBEDDING_API_KEY` takes precedence over the plugin setting.
 
 | Env Variable | Default | Description |
 |--------------|---------|-------------|
-| `FT_EMBEDDING_API_KEY` | (none) | OpenRouter API key |
+| `FT_EMBEDDING_API_KEY` | (plugin setting) | OpenRouter API key |
 | `FT_EMBEDDING_MODEL` | `openai/text-embedding-3-small` | Model |
 | `FT_EMBEDDING_ENDPOINT` | `https://openrouter.ai/api/v1/embeddings` | Endpoint |
 

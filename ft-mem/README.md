@@ -50,12 +50,6 @@ Claude: [Creates handoff.md with current state]
 
 Next session automatically reads handoff.md and continues seamlessly.
 
-### /ft-mem:onboarding
-
-**First-time project setup.** Creates:
-- `.feat-tree/CONTEXT.md` - Product overview, constraints, assumptions
-- `.feat-tree/memories/` - Directory for persistent knowledge
-
 ### /ft-mem:brainstorm-sync
 
 **After brainstorming sessions.** Syncs discoveries to project memory:
@@ -66,18 +60,15 @@ Next session automatically reads handoff.md and continues seamlessly.
 
 ### Session Start
 
-Hook reads and injects into context:
-1. `FT_SESSION=N` (session ID for multi-project safety)
-2. `.feat-tree/CONTEXT.md` (product context)
-3. `.feat-tree/memories/handoff.md` if exists
+The ft-mem hook injects `.feat-tree/memories/handoff.md`, if it exists, and lists the other memory files so Claude can read them when needed. feature-tree's own hook injects `.feat-tree/CONTEXT.md`.
 
 ### Before /clear
 
-Run `/ft-mem:handoff`. It:
-1. Records features you created/modified
-2. Captures current state (DONE, IN-PROGRESS, DEBUGGING, BLOCKED)
-3. Saves key decisions with rationale
-4. Lists files to read next session
+Run `/ft-mem:handoff`. It writes `handoff.md` with:
+1. A pointer to the plan, instead of a copy of it
+2. Progress: which features are done, current and planned
+3. Where the current task stopped and what comes next
+4. Decisions made and approaches that failed, each with the reason
 
 ### Next Session
 
@@ -86,22 +77,11 @@ Claude automatically:
 2. Queries Feature Tree for mentioned features
 3. Continues where you left off
 
-## Handoff Templates
-
-The handoff skill uses status-appropriate templates:
-
-| Status | Captured |
-|--------|----------|
-| **DONE** | What was completed, notes for future |
-| **IN-PROGRESS** | Current approach, progress, next steps |
-| **DEBUGGING** | Bug description, what was tried, hypotheses |
-| **BLOCKED** | Blocker, options, needs |
-
 ## Storage
 
 ```
 .feat-tree/
-├── CONTEXT.md              # Product context (injected at session start)
+├── CONTEXT.md              # Product context (injected by feature-tree at session start)
 └── memories/
     ├── handoff.md          # Session handoff (auto-read on startup)
     ├── codebase_structure.md
