@@ -61,9 +61,9 @@ Workflows:
 - `purpose`: the technical goal, why it exists in the system
 - `steps`: the actual flow in plain language, like a walkthrough
 
-## Updates replace lists
+## Updating lists
 
-An update replaces a list field instead of adding to it. To add a file, call `get_feature`, then `update_feature` with the full list including the new file. Removing works the same way.
+Passing a list field such as `files` replaces the whole list. To add or remove items without replacing the rest, use `add` and `remove`, for example `update_feature(id, add={"files": ["src/auth/totp.ts"]})`. These are safe when several agents update the same entry at once.
 
 ## Status
 
@@ -347,11 +347,14 @@ def update_feature(
     uses: list[str] | None = None,
     confidence: str | None = None,
     commit_ids: list[str] | None = None,
+    add: dict[str, list] | None = None,
+    remove: dict[str, list] | None = None,
 ) -> str:
-    """Update a feature with new info. Updates OVERRIDE, not append.
+    """Update a feature. A list field passed directly replaces the whole list.
 
     When: AFTER implementing, to record files and symbols. To mark unfinished work, set being_modified.
-    To add to a list: get_feature first, then update with full list.
+    add / remove: add items to, or remove them from, files, code_symbols, uses or commit_ids without
+    replacing the rest, e.g. add={"files": ["src/a.ts"]}. Safe when several agents update at once.
     important_message: sticky note for next Claude session.
     Call with just id (no other params) to retry failed embedding."""
     if not tree_exists():
@@ -386,7 +389,7 @@ def update_feature(
             fields["commit_ids"] = commit_ids
 
         # No params = retry embedding
-        if not fields:
+        if not fields and not add and not remove:
             feature = db.get_feature(id)
             if feature:
                 _ensure_embed_worker()
@@ -395,12 +398,16 @@ def update_feature(
                     return '{"ok":true,"message":"embedding queued"}'
             return '{"ok":true}'
 
-        updated = db.update_feature(id, **fields)
+        try:
+            updated = db.update_feature(id, add=add, remove=remove, **fields)
+        except ValueError as e:
+            return json.dumps({"ok": False, "error": str(e)})
         regenerate_markdown()
 
         # Re-embed if any searchable text changed
         text_fields = {"name", "description", "technical_notes", "files", "code_symbols", "uses"}
-        if updated and fields.keys() & text_fields:
+        changed = fields.keys() | (add or {}).keys() | (remove or {}).keys()
+        if updated and changed & text_fields:
             _ensure_embed_worker()
             if embeddings.queue_embed_feature(db, id):
                 db.update_feature(id, embedding_status=json.dumps({"status": "pending"}))
@@ -722,11 +729,14 @@ def update_workflow(
     being_modified: str | None = None,
     important_message: str | None = None,
     steps: list[str] | None = None,
+    add: dict[str, list] | None = None,
+    remove: dict[str, list] | None = None,
 ) -> str:
-    """Update a workflow. Updates OVERRIDE, not append.
+    """Update a workflow. A list field passed directly replaces the whole list.
 
     When: Refining flows, updating dependencies.
-    To add to depends_on: get_workflow first, then update with full list.
+    add / remove: add items to, or remove them from, depends_on or steps without replacing the rest,
+    e.g. add={"depends_on": ["AUTH.totp"]}. Safe when several agents update at once.
     Call with just id (no other params) to retry failed embedding."""
     if not tree_exists():
         return NO_TREE
@@ -756,7 +766,7 @@ def update_workflow(
             fields["steps"] = steps
 
         # No params = retry embedding
-        if not fields:
+        if not fields and not add and not remove:
             workflow = db.get_workflow(id)
             if workflow:
                 _ensure_embed_worker()
@@ -765,12 +775,16 @@ def update_workflow(
                     return '{"ok":true,"message":"embedding queued"}'
             return '{"ok":true}'
 
-        updated = db.update_workflow(id, **fields)
+        try:
+            updated = db.update_workflow(id, add=add, remove=remove, **fields)
+        except ValueError as e:
+            return json.dumps({"ok": False, "error": str(e)})
         regenerate_markdown()
 
         # Re-embed if searchable text changed
         text_fields = {"name", "description", "purpose", "depends_on", "steps"}
-        if updated and fields.keys() & text_fields:
+        changed = fields.keys() | (add or {}).keys() | (remove or {}).keys()
+        if updated and changed & text_fields:
             _ensure_embed_worker()
             if embeddings.queue_embed_workflow(db, id):
                 db.update_workflow(id, embedding_status=json.dumps({"status": "pending"}))

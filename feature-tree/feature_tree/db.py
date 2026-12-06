@@ -7,12 +7,75 @@ from typing import Optional
 from pathlib import Path
 
 
+# List fields that update_feature and update_workflow can add to or remove from.
+LIST_FIELDS = {
+    "features": ("files", "code_symbols", "uses", "commit_ids"),
+    "workflows": ("depends_on", "steps"),
+}
+
+
+def _symbol(item) -> dict:
+    return {"name": item} if isinstance(item, str) else dict(item)
+
+
+def merge_list(field: str, current: list, add: list | None, remove: list | None) -> list:
+    """Apply additions and removals to one list field, keeping order and skipping duplicates.
+
+    code_symbols are matched by name, and also by location when one is given.
+    """
+    result = list(current)
+    if field == "code_symbols":
+        result = [_symbol(s) for s in result]
+        for item in add or []:
+            sym = _symbol(item)
+            key = (sym.get("name"), sym.get("location"))
+            if not any((s.get("name"), s.get("location")) == key for s in result):
+                result.append(sym)
+        for item in remove or []:
+            sym = _symbol(item)
+            result = [
+                s for s in result
+                if not (s.get("name") == sym.get("name")
+                        and (sym.get("location") is None or s.get("location") == sym.get("location")))
+            ]
+        return result
+    for item in add or []:
+        if item not in result:
+            result.append(item)
+    return [item for item in result if item not in (remove or [])]
+
+
 class FeatureDB:
     def __init__(self, db_path: str = "features.db"):
         self.db_path = db_path
-        self.conn = sqlite3.connect(db_path)
+        # Several sessions can share one map: wait up to 15 s for another writer,
+        # and use WAL so readers never block writers.
+        self.conn = sqlite3.connect(db_path, timeout=15)
         self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA journal_mode=WAL")
         self._init_tables()
+
+    def _begin_write(self):
+        """Start a transaction that holds the write lock from its first read.
+
+        Without it, two sessions could both read a list, both add to it, and the
+        second write would drop the first one's addition.
+        """
+        if self.conn.in_transaction:
+            self.conn.commit()
+        self.conn.execute("BEGIN IMMEDIATE")
+
+    def _apply_list_edits(self, table: str, id: str, fields: dict, add: dict | None, remove: dict | None):
+        """Fold add and remove into fields, reading the current lists inside the write lock."""
+        for key in set(add or {}) | set(remove or {}):
+            if key not in LIST_FIELDS[table]:
+                raise ValueError(f"{key} is not a list field of {table}")
+        row = self.conn.execute(f"SELECT * FROM {table} WHERE id = ?", (id,)).fetchone()
+        if row is None:
+            return
+        for key in set(add or {}) | set(remove or {}):
+            base = fields[key] if key in fields else json.loads(row[key] or "[]")
+            fields[key] = merge_list(key, base, (add or {}).get(key), (remove or {}).get(key))
 
     def _init_tables(self):
         self.conn.executescript("""
@@ -329,10 +392,21 @@ class FeatureDB:
         ).fetchone()
         return dict(row) if row else None
 
-    def update_feature(self, id: str, **fields) -> Optional[dict]:
-        if not fields:
+    def update_feature(self, id: str, add: dict | None = None, remove: dict | None = None,
+                       **fields) -> Optional[dict]:
+        """Update fields. add and remove edit list fields without replacing them."""
+        if not fields and not add and not remove:
             return self.get_feature(id)
 
+        self._begin_write()
+        try:
+            self._apply_list_edits("features", id, fields, add, remove)
+            return self._write_feature(id, fields)
+        except Exception:
+            self.conn.rollback()
+            raise
+
+    def _write_feature(self, id: str, fields: dict) -> Optional[dict]:
         # Convert lists to JSON
         for key in ["code_symbols", "files", "commit_ids", "uses"]:
             if key in fields and isinstance(fields[key], list):
@@ -539,11 +613,21 @@ class FeatureDB:
                 result.append(f)
         return result
 
-    def update_workflow(self, id: str, **fields) -> Optional[dict]:
-        """Update a workflow's fields."""
-        if not fields:
+    def update_workflow(self, id: str, add: dict | None = None, remove: dict | None = None,
+                        **fields) -> Optional[dict]:
+        """Update a workflow's fields. add and remove edit list fields without replacing them."""
+        if not fields and not add and not remove:
             return self.get_workflow(id)
 
+        self._begin_write()
+        try:
+            self._apply_list_edits("workflows", id, fields, add, remove)
+            return self._write_workflow(id, fields)
+        except Exception:
+            self.conn.rollback()
+            raise
+
+    def _write_workflow(self, id: str, fields: dict) -> Optional[dict]:
         # Convert lists to JSON
         for key in ["depends_on", "steps"]:
             if key in fields and isinstance(fields[key], list):
