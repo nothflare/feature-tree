@@ -753,7 +753,8 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
           run += len;
           stops[i].run = run;
           if (!len) continue;
-          const k = Math.max(15, len * 0.16);
+          let k = Math.max(named ? 22 : 15, len * 0.16);
+          if (named && dy > 0) k = -k;
           d += ` Q${(a.x + b.x) / 2 + dy / len * k},${(a.y + b.y) / 2 - dx / len * k} ${b.x},${b.y}`;
         }
         paths.push(["route", d]);
