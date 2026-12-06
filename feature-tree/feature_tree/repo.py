@@ -5,6 +5,8 @@ Paths are the same in every worktree of a repository, so all worktrees share the
 main checkout's map, and paths given inside any worktree are stored relative to
 the project folder.
 """
+from __future__ import annotations
+
 import subprocess
 import time
 from functools import lru_cache

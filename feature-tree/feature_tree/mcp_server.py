@@ -12,6 +12,7 @@ from feature_tree.db import FeatureDB
 from feature_tree.markdown import generate_features_markdown, generate_workflows_markdown
 from feature_tree import embeddings
 from feature_tree import repo
+from feature_tree.freshness import Checker, head_commit
 
 
 SERVER_INSTRUCTIONS = """
@@ -145,6 +146,31 @@ def _symbols(symbols: list | None) -> list | None:
             sym = {**sym, "location": repo.project_relative(sym["location"], session_dir())}
         result.append(sym)
     return result
+
+
+CODE_FIELDS = {"files", "code_symbols"}
+
+
+def _touches_code(fields: dict | None, add: dict | None = None, remove: dict | None = None) -> bool:
+    """Whether a write records files or symbols, which makes it the entry's new checked commit."""
+    keys = set(fields or {}) | set(add or {}) | set(remove or {})
+    return bool(keys & CODE_FIELDS)
+
+
+def _checker() -> Checker:
+    """Checks entries against the code in this session's checkout."""
+    return Checker(session_dir())
+
+
+def _freshness_line(feature: dict, checker: Checker) -> str | None:
+    if not json.loads(feature.get("files") or "[]") and not json.loads(feature.get("code_symbols") or "[]"):
+        return None
+    problems = checker.problems(feature)
+    if problems:
+        return "⚠ May be stale: " + "; ".join(problems)
+    commit = feature.get("written_commit")
+    since = f", no changes since {commit[:7]}" if commit else ""
+    return f"Checked: files and symbols found{since}"
 
 
 def _list_edits(edits: dict | None) -> dict | None:
@@ -298,6 +324,7 @@ def search_features(query: str) -> str:
 
         # Load features and trim to essential fields
         trimmed = []
+        checker = _checker()
         for fid in merged_ids[:10]:
             r = db.get_feature(fid)
             if r:
@@ -310,6 +337,9 @@ def search_features(query: str) -> str:
                         item["uses_count"] = len(uses_list)
                 if r.get("confidence"):
                     item["confidence"] = r["confidence"]
+                problems = checker.problems(r)
+                if problems:
+                    item["may_be_stale"] = "; ".join(problems)
                 trimmed.append(item)
 
         return _search_notes(db, "features", semantic_error) + json.dumps(trimmed, ensure_ascii=False)
@@ -353,7 +383,8 @@ def add_feature(
             id=id, name=name, parent_id=parent_id, description=description,
             technical_notes=technical_notes, status=status, being_modified=being_modified,
             important_message=important_message, files=_paths(files), code_symbols=_symbols(code_symbols),
-            uses=uses, confidence=confidence
+            uses=uses, confidence=confidence,
+            written_commit=head_commit(session_dir()) if (files or code_symbols) else None,
         )
         regenerate_markdown()
 
@@ -386,6 +417,7 @@ def update_feature(
     commit_ids: list[str] | None = None,
     add: dict[str, list] | None = None,
     remove: dict[str, list] | None = None,
+    checked: bool = False,
 ) -> str:
     """Update a feature. A list field passed directly replaces the whole list.
 
@@ -393,6 +425,7 @@ def update_feature(
     add / remove: add items to, or remove them from, files, code_symbols, uses or commit_ids without
     replacing the rest, e.g. add={"files": ["src/a.ts"]}. Safe when several agents update at once.
     important_message: sticky note for next Claude session.
+    checked: true after confirming the files and symbols still match the code; clears a stale mark.
     Call with just id (no other params) to retry failed embedding."""
     if not tree_exists():
         return NO_TREE
@@ -424,6 +457,9 @@ def update_feature(
             fields["confidence"] = confidence
         if commit_ids is not None:
             fields["commit_ids"] = commit_ids
+
+        if checked or _touches_code(fields, add, remove):
+            fields["written_commit"] = head_commit(session_dir())
 
         # No params = retry embedding
         if not fields and not add and not remove:
@@ -500,6 +536,10 @@ def get_feature(id: str) -> str:
             lines.append(f"Symbols: {', '.join(symbol_strs)}")
         else:
             lines.append("Symbols: none")
+
+        freshness = _freshness_line(f, _checker())
+        if freshness:
+            lines.append(freshness)
 
         lines.append("")
 
@@ -864,6 +904,7 @@ def index(features: list[dict] | None = None, workflows: list[dict] | None = Non
     if not features and not workflows:
         return json.dumps({"ok": False, "error": "Give a list of features or workflows."})
 
+    head = head_commit(session_dir())
     prepared = []
     for entry in features:
         entry = dict(entry)
@@ -874,6 +915,8 @@ def index(features: list[dict] | None = None, workflows: list[dict] | None = Non
         for key in ("add", "remove"):
             if isinstance(entry.get(key), dict):
                 entry[key] = _list_edits(entry[key])
+        if _touches_code(entry, entry.get("add"), entry.get("remove")):
+            entry["written_commit"] = head
         prepared.append(entry)
 
     db = get_db()

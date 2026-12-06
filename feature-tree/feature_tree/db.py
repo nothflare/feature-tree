@@ -49,14 +49,14 @@ def merge_list(field: str, current: list, add: list | None, remove: list | None)
 INDEX_FIELDS = {
     "features": {"name", "parent_id", "description", "technical_notes", "status", "being_modified",
                  "important_message", "files", "code_symbols", "uses", "confidence", "commit_ids",
-                 "add", "remove"},
+                 "written_commit", "add", "remove"},
     "workflows": {"name", "parent_id", "description", "purpose", "depends_on", "mermaid", "status",
                   "confidence", "being_modified", "important_message", "steps", "add", "remove"},
 }
 # Fields the add routines take directly; the rest are written right after the insert.
 ADD_FIELDS = {
     "features": {"name", "parent_id", "description", "uses", "confidence", "status", "being_modified",
-                 "important_message", "files", "code_symbols", "technical_notes"},
+                 "important_message", "files", "code_symbols", "technical_notes", "written_commit"},
     "workflows": {"name", "parent_id", "description", "purpose", "depends_on", "mermaid", "confidence",
                   "being_modified", "important_message", "steps"},
 }
@@ -174,6 +174,7 @@ class FeatureDB:
         self._migrate_add_column("features", "important_message", "TEXT")
         self._migrate_add_column("features", "archived_at", "TEXT")
         self._migrate_add_column("features", "embedding_status", "TEXT")
+        self._migrate_add_column("features", "written_commit", "TEXT")
         self._migrate_add_column("workflows", "confidence", "TEXT")
         self._migrate_add_column("workflows", "being_modified", "TEXT", default="'none'")
         self._migrate_add_column("workflows", "important_message", "TEXT")
@@ -382,6 +383,7 @@ class FeatureDB:
         files: Optional[list[str]] = None,
         code_symbols: Optional[list[dict]] = None,
         technical_notes: Optional[str] = None,
+        written_commit: Optional[str] = None,
         commit: bool = True,
     ) -> dict:
         now = datetime.now(UTC).isoformat()
@@ -390,10 +392,12 @@ class FeatureDB:
         symbols_json = json.dumps(code_symbols) if code_symbols else None
         self.conn.execute(
             """INSERT INTO features (id, parent_id, name, description, uses, confidence, status,
-               being_modified, important_message, files, code_symbols, technical_notes, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               being_modified, important_message, files, code_symbols, technical_notes, written_commit,
+               created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (id, parent_id, name, description, uses_json, confidence, status,
-             being_modified, important_message, files_json, symbols_json, technical_notes, now, now)
+             being_modified, important_message, files_json, symbols_json, technical_notes, written_commit,
+             now, now)
         )
         self._sync_fts(id)
         if commit:

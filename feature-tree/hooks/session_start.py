@@ -1,81 +1,62 @@
 #!/usr/bin/env python3
-"""Session start hook: say whether the project has a feature tree, and inject its CONTEXT.md.
+"""Session start hook: describe the project's feature tree, and inject its CONTEXT.md.
 
 handoff.md and the other memories are loaded by the ft-mem plugin's hook.
+Runs on the system Python, so it uses only the standard-library parts of the plugin.
 """
 from __future__ import annotations
 
 import json
 import sqlite3
-import subprocess
 import sys
 from pathlib import Path
 
-
-def git(cwd: Path, *args: str) -> str | None:
-    try:
-        result = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, timeout=5)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return result.stdout.strip() if result.returncode == 0 else None
-
-
-def find_map_dir(cwd: Path) -> Path | None:
-    """The .feat-tree folder holding this project's map.
-
-    A folder with its own map uses it. Inside a git worktree, the same folder in
-    the main checkout is used, so every worktree shares one map. This mirrors
-    feature_tree/repo.py, which the hook can't import.
-    """
-    own = cwd / ".feat-tree"
-    if (own / "features.db").exists():
-        return own
-    toplevel = git(cwd, "rev-parse", "--show-toplevel")
-    common = git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
-    if not toplevel or not common or Path(common).name != ".git":
-        return None
-    try:
-        offset = cwd.resolve().relative_to(Path(toplevel).resolve())
-    except ValueError:
-        return None
-    shared = Path(common).parent / offset / ".feat-tree"
-    return shared if (shared / "features.db").exists() else None
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from feature_tree.freshness import Checker  # noqa: E402
+from feature_tree.repo import map_root  # noqa: E402
 
 
 def plural(count: int, word: str) -> str:
     return f"{count} {word}" if count == 1 else f"{count} {word}s"
 
 
-def describe_tree(db_path: Path) -> str | None:
-    """One or two lines about the project's feature tree, or None if it can't be read."""
+def describe_tree(db_path: Path, checkout: Path) -> str | None:
+    """A few lines about the feature tree, or None if it can't be read."""
     try:
-        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        # Not mode=ro: older SQLite builds, such as macOS's Python 3.9, can't open a WAL
+        # database read-only after its last writer closed. The hook only reads.
+        conn = sqlite3.connect(str(db_path), timeout=5)
+        conn.row_factory = sqlite3.Row
         try:
-            features = conn.execute(
-                "SELECT COUNT(*), SUM(status = 'planned') FROM features WHERE status != 'archived'"
-            ).fetchone()
-            workflows = conn.execute(
-                "SELECT COUNT(*) FROM workflows WHERE status != 'archived'"
-            ).fetchone()[0]
-            unfinished = conn.execute(
-                "SELECT id, being_modified FROM features "
-                "WHERE being_modified IS NOT NULL AND being_modified != 'none' AND status != 'archived' "
-                "ORDER BY id"
-            ).fetchall()
+            features = [dict(r) for r in conn.execute("SELECT * FROM features WHERE status != 'archived'")]
+            workflows = conn.execute("SELECT COUNT(*) FROM workflows WHERE status != 'archived'").fetchone()[0]
         finally:
             conn.close()
     except sqlite3.Error:
         return None
 
-    feature_count, planned = features[0], features[1] or 0
+    planned = sum(1 for f in features if f.get("status") == "planned")
     planned_text = f", {planned} of them planned" if planned else ""
     lines = [
-        f"This project has a feature tree: {plural(feature_count, 'feature')}{planned_text}, "
+        f"This project has a feature tree: {plural(len(features), 'feature')}{planned_text}, "
         f"and {plural(workflows, 'workflow')}."
     ]
+
+    unfinished = sorted(
+        (f["id"], f["being_modified"]) for f in features
+        if f.get("being_modified") and f["being_modified"] != "none"
+    )
     if unfinished:
-        items = ", ".join(f"{fid} ({state})" for fid, state in unfinished)
-        lines.append(f"Unfinished work: {items}.")
+        lines.append("Unfinished work: " + ", ".join(f"{fid} ({state})" for fid, state in unfinished) + ".")
+
+    checker = Checker(checkout)
+    stale = sorted(f["id"] for f in features if checker.problems(f))
+    if stale:
+        shown = ", ".join(stale[:5]) + (f" and {len(stale) - 5} more" if len(stale) > 5 else "")
+        lines.append(
+            f"May be stale: {shown} (files missing, symbols not found, or files changed since "
+            "the entry was written). get_feature shows the details."
+        )
     return "\n".join(lines)
 
 
@@ -90,12 +71,13 @@ def main():
         print(json.dumps({}))
         return
 
-    own_dir = Path(cwd) / ".feat-tree"
-    map_dir = find_map_dir(Path(cwd))
+    session = Path(cwd)
+    own_dir = session / ".feat-tree"
+    map_dir = map_root(session) / ".feat-tree"
     context_parts = []
 
-    if map_dir:
-        summary = describe_tree(map_dir / "features.db")
+    if (map_dir / "features.db").exists():
+        summary = describe_tree(map_dir / "features.db", session)
         if summary:
             if map_dir.resolve() != own_dir.resolve():
                 summary = summary.replace(
@@ -104,7 +86,7 @@ def main():
             context_parts.append(summary)
 
     context_file = own_dir / "CONTEXT.md"
-    if not context_file.exists() and map_dir:
+    if not context_file.exists():
         context_file = map_dir / "CONTEXT.md"
     if context_file.exists():
         try:
