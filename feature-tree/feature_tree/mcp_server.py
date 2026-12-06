@@ -13,6 +13,7 @@ from feature_tree.markdown import generate_features_markdown, generate_workflows
 from feature_tree import embeddings
 from feature_tree import repo
 from feature_tree.freshness import Checker, head_commit
+from feature_tree.visual import map_data, render_map
 
 
 SERVER_INSTRUCTIONS = """
@@ -27,6 +28,7 @@ Feature Tree connects human intent to code. Workflows are user journeys (broad c
 - When a design is approved, add its features as `planned` first, then the workflows that depend on them.
 - After implementing, record the files, code symbols and dependencies with `update_feature`, and set the status to `active`.
 - To write many entries at once, for example when mapping a codebase or recording a run that touched several features, use `index` with a list instead of one call per entry.
+- `.feat-tree/map.html` is a visual map for the user, rewritten on every change. `map` returns its path; open it in a browser when the user wants to see the map.
 
 ## Projects without a feature tree
 
@@ -162,15 +164,17 @@ def _checker() -> Checker:
     return Checker(session_dir())
 
 
-def _freshness_line(feature: dict, checker: Checker) -> str | None:
+def _freshness_lines(feature: dict, checker: Checker) -> list[str]:
     if not json.loads(feature.get("files") or "[]") and not json.loads(feature.get("code_symbols") or "[]"):
-        return None
-    problems = checker.problems(feature)
+        return []
+    problems, elsewhere = checker.check(feature)
+    lines = [f"Not in this checkout yet, {note}" for note in elsewhere]
     if problems:
-        return "⚠ May be stale: " + "; ".join(problems)
+        return ["⚠ May be stale: " + "; ".join(problems)] + lines
     commit = feature.get("written_commit")
     since = f", no changes since {commit[:7]}" if commit else ""
-    return f"Checked: files and symbols found{since}"
+    found = "files and symbols found" if not elsewhere else "the rest found"
+    return [f"Checked: {found}{since}"] + lines
 
 
 def _list_edits(edits: dict | None) -> dict | None:
@@ -261,7 +265,20 @@ def regenerate_markdown():
     workflows_md = generate_workflows_markdown(db)
     (feat_tree_dir / "WORKFLOWS.md").write_text(workflows_md, encoding="utf-8")
 
+    # Generate the visual map
+    write_map(db)
+
     db.close()
+
+
+def write_map(db: FeatureDB) -> Path:
+    """Write .feat-tree/map.html. Written to a temporary file first, so a browser never reads half."""
+    path = get_feat_tree_dir() / "map.html"
+    data = map_data(db, _checker(), get_project_root().name)
+    tmp = path.with_suffix(".html.tmp")
+    tmp.write_text(render_map(data), encoding="utf-8")
+    tmp.replace(path)
+    return path
 
 
 def _keyword_only_note() -> str:
@@ -337,9 +354,11 @@ def search_features(query: str) -> str:
                         item["uses_count"] = len(uses_list)
                 if r.get("confidence"):
                     item["confidence"] = r["confidence"]
-                problems = checker.problems(r)
+                problems, elsewhere = checker.check(r)
                 if problems:
                     item["may_be_stale"] = "; ".join(problems)
+                if elsewhere:
+                    item["not_in_this_checkout"] = "; ".join(elsewhere)
                 trimmed.append(item)
 
         return _search_notes(db, "features", semantic_error) + json.dumps(trimmed, ensure_ascii=False)
@@ -537,9 +556,7 @@ def get_feature(id: str) -> str:
         else:
             lines.append("Symbols: none")
 
-        freshness = _freshness_line(f, _checker())
-        if freshness:
-            lines.append(freshness)
+        lines.extend(_freshness_lines(f, _checker()))
 
         lines.append("")
 
@@ -948,6 +965,24 @@ def index(features: list[dict] | None = None, workflows: list[dict] | None = Non
         if warnings:
             out["warnings"] = warnings
         return json.dumps(out, ensure_ascii=False)
+    finally:
+        db.close()
+
+
+@mcp.tool(name="map")
+def show_map() -> str:
+    """Rewrite the visual map, .feat-tree/map.html, and return its path.
+
+    When: the user wants to see the map. Open the file in a browser, for example with `open <path>` on macOS.
+    Journeys are drawn as lines through their features, with built, planned and possibly stale features marked."""
+    if not tree_exists():
+        return NO_TREE
+    db = get_db()
+    try:
+        path = write_map(db)
+        counts = db.count_entries()
+        return json.dumps({"ok": True, "path": str(path), "features": counts["features"],
+                           "workflows": counts["workflows"]})
     finally:
         db.close()
 

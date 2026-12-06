@@ -51,22 +51,32 @@ def map_root(project_dir: str | Path) -> Path:
     return _layout(str(base))[0]
 
 
-_worktrees: dict[str, tuple[float, list[Path]]] = {}
+_worktrees: dict[str, tuple[float, list[tuple[Path, str]]]] = {}
+
+
+def checkouts(project_dir: str | Path) -> list[tuple[Path, str]]:
+    """(project folder, branch name) in every worktree of the repository."""
+    root, main, offset = _layout(str(project_dir))
+    if main is None:
+        return [(root, "")]
+    cached = _worktrees.get(str(main))
+    if cached is None or time.time() - cached[0] > 30:
+        listing = _git(main, "worktree", "list", "--porcelain") or ""
+        found: list[tuple[Path, str]] = []
+        for block in listing.split("\n\n"):
+            lines = block.splitlines()
+            path = next((l[len("worktree "):] for l in lines if l.startswith("worktree ")), None)
+            branch = next((l[len("branch refs/heads/"):] for l in lines if l.startswith("branch refs/heads/")), "")
+            if path:
+                found.append((Path(path).resolve(), branch))
+        cached = (time.time(), found or [(main, "")])
+        _worktrees[str(main)] = cached
+    return [(r / offset, branch) for r, branch in cached[1]]
 
 
 def project_folders(project_dir: str | Path) -> list[Path]:
     """The project folder in every worktree of the repository, deepest first."""
-    root, main, offset = _layout(str(project_dir))
-    if main is None:
-        return [root]
-    cached = _worktrees.get(str(main))
-    if cached is None or time.time() - cached[0] > 30:
-        listing = _git(main, "worktree", "list", "--porcelain") or ""
-        roots = [Path(line[len("worktree "):]).resolve()
-                 for line in listing.splitlines() if line.startswith("worktree ")]
-        cached = (time.time(), roots or [main])
-        _worktrees[str(main)] = cached
-    folders = {r / offset for r in cached[1]} | {root}
+    folders = {folder for folder, _ in checkouts(project_dir)} | {_layout(str(project_dir))[0]}
     return sorted(folders, key=lambda f: len(f.parts), reverse=True)
 
 

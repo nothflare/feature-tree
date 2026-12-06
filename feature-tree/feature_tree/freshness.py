@@ -39,6 +39,7 @@ class Checker:
 
     def __init__(self, folder: Path):
         self.folder = Path(folder)
+        self._others: list[tuple[Path, str]] | None = None
         self._texts: dict[str, str | None] = {}
         self._changed: dict[str, set[str] | None] = {}
         self._log: list[tuple[str, list[str]]] | None = None
@@ -51,6 +52,33 @@ class Checker:
             except OSError:
                 self._texts[rel] = None
         return self._texts[rel]
+
+    def _other_checkouts(self) -> list[tuple[Path, str]]:
+        """The same project folder in the repository's other worktrees, with their branches."""
+        if self._others is None:
+            try:
+                from feature_tree.repo import checkouts
+                me = self.folder.resolve()
+                self._others = [(f, b) for f, b in checkouts(self.folder) if f.resolve() != me]
+            except Exception:
+                self._others = []
+        return self._others
+
+    def _branches_with(self, rel: str, base: str | None = None) -> list[str]:
+        """Branches of other worktrees whose copy of rel exists (and contains base, if given)."""
+        branches = []
+        for folder, branch in self._other_checkouts():
+            path = folder / rel
+            if not path.exists():
+                continue
+            if base:
+                try:
+                    if base not in path.read_text(encoding="utf-8", errors="replace"):
+                        continue
+                except OSError:
+                    continue
+            branches.append(branch or folder.name)
+        return sorted(set(branches), key=lambda b: (len(b), b))
 
     def _load_history(self):
         if self._log is not None:
@@ -86,32 +114,63 @@ class Checker:
 
     def problems(self, feature: dict) -> list[str]:
         """Plain reasons the entry may be stale; empty when it matches the code."""
+        return self.check(feature)[0]
+
+    def check(self, feature: dict) -> tuple[list[str], list[str]]:
+        """(reasons the entry may be stale, code found only on other branches).
+
+        A file or symbol missing here but present in another worktree is not stale:
+        it hasn't been merged into this branch yet, so it is reported separately.
+        """
         files = json.loads(feature.get("files") or "[]")
         symbols = json.loads(feature.get("code_symbols") or "[]")
-        problems = []
+        problems: list[str] = []
+        elsewhere: dict[str, list[str]] = {}
 
-        missing = [f for f in files if not (self.folder / f).exists()]
+        missing = []
+        for f in files:
+            if (self.folder / f).exists():
+                continue
+            branches = self._branches_with(f)
+            if branches:
+                elsewhere[f] = branches
+            else:
+                missing.append(f)
         if missing:
             problems.append("missing " + ", ".join(missing))
 
         not_found = []
         for sym in symbols:
-            if not isinstance(sym, dict) or not sym.get("location") or sym["location"] in missing:
+            if not isinstance(sym, dict) or not sym.get("location"):
                 continue
-            text = self._text(sym["location"])
+            loc = sym["location"]
+            if loc in missing or loc in elsewhere:
+                continue
+            text = self._text(loc)
             base = symbol_base(sym.get("name", ""))
-            if text is None:
-                if sym["location"] not in files:
-                    not_found.append(f"{sym.get('name')} ({sym['location']} is missing)")
-            elif base and base not in text:
-                not_found.append(f"{sym.get('name')} in {sym['location']}")
+            if text is not None and (not base or base in text):
+                continue
+            branches = self._branches_with(loc, base or None)
+            if branches:
+                elsewhere[f"{sym.get('name')} in {loc}"] = branches
+            elif text is None:
+                if loc not in files:
+                    not_found.append(f"{sym.get('name')} ({loc} is missing)")
+            else:
+                not_found.append(f"{sym.get('name')} in {loc}")
         if not_found:
             problems.append("symbol not found: " + ", ".join(not_found))
 
         commit = feature.get("written_commit")
         if commit:
             changed = self.changed_since(commit)
-            touched = [f for f in files if changed and f in changed and f not in missing]
+            touched = [f for f in files if changed and f in changed and f not in missing and f not in elsewhere]
             if touched:
                 problems.append(f"changed since {commit[:7]}: " + ", ".join(touched))
-        return problems
+
+        notes = []
+        if elsewhere:
+            branches = sorted({b for bs in elsewhere.values() for b in bs}, key=lambda b: (len(b), b))
+            shown = ", ".join(branches[:3]) + (f" and {len(branches) - 3} more" if len(branches) > 3 else "")
+            notes.append(f"only on other branches ({shown}): " + ", ".join(elsewhere))
+        return problems, notes

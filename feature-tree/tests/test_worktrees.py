@@ -77,3 +77,17 @@ def test_session_hook_in_a_worktree_describes_the_shared_map(monkeypatch, checko
                             capture_output=True, text=True, check=True)
     context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
     assert context.startswith("This project has a feature tree, the main checkout's, shared by all worktrees: 1 feature")
+
+
+def test_code_only_in_another_worktree_is_not_stale(monkeypatch, checkout):
+    main, lane = checkout
+    (lane / "src" / "new.ts").write_text("export function fresh() {}")
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(main))
+    mcp_server.add_feature(id="NEW.thing", name="New thing", files=["src/new.ts"],
+                           code_symbols=[{"name": "fresh", "location": "src/new.ts"}])
+    out = mcp_server.get_feature("NEW.thing")
+    assert "May be stale" not in out
+    assert "Not in this checkout yet, only on other branches (lane): src/new.ts" in out
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(lane))
+    out = mcp_server.get_feature("NEW.thing")
+    assert "Checked: files and symbols found" in out and "Not in this checkout" not in out
