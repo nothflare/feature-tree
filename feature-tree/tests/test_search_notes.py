@@ -57,7 +57,7 @@ def test_connection_failure_is_explained(monkeypatch, project):
 def test_incomplete_index_is_explained(monkeypatch, project):
     db, path = project
     index(db, path, "AUTH.login")
-    monkeypatch.setattr(embeddings, "request_embedding", lambda text, config: fake_embedding(text))
+    monkeypatch.setattr(embeddings, "request_embedding", lambda text, config, input_type="document": fake_embedding(text))
     result = mcp_server.search_features("login")
     assert result.startswith("The semantic index covers 1 of 2 features so far.")
 
@@ -66,5 +66,20 @@ def test_no_note_when_everything_is_indexed(monkeypatch, project):
     db, path = project
     index(db, path, "AUTH.login")
     index(db, path, "AUTH.logout")
-    monkeypatch.setattr(embeddings, "request_embedding", lambda text, config: fake_embedding(text))
+    monkeypatch.setattr(embeddings, "request_embedding", lambda text, config, input_type="document": fake_embedding(text))
     assert mcp_server.search_features("login").startswith("[")
+
+
+def test_queries_and_documents_are_labelled(monkeypatch, project):
+    db, path = project
+    index(db, path, "AUTH.login")
+    sent = []
+    request = httpx.Request("POST", "https://openrouter.ai/api/v1/embeddings")
+
+    def record(*args, **kwargs):
+        sent.append(kwargs["json"]["input_type"])
+        return httpx.Response(200, json={"data": [{"embedding": fake_embedding("x"), "index": 0}]}, request=request)
+    monkeypatch.setattr(embeddings.httpx, "post", record)
+    mcp_server.search_features("login")
+    embeddings.embed_feature(db.get_feature("AUTH.logout"), path)
+    assert sent == ["query", "document"]

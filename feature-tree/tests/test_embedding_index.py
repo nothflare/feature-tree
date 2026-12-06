@@ -6,7 +6,7 @@ from feature_tree import embeddings
 from feature_tree.db import FeatureDB
 
 
-def fake_embedding(text, config=None):
+def fake_embedding(text, config=None, input_type="document"):
     # Model "small" gives 3 numbers, any other model 5, like real models of different sizes.
     size = 3 if (config or embeddings.get_embedding_config())["model"] == "small" else 5
     return [float((len(text) + i) % 7) for i in range(size)]

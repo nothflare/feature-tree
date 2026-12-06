@@ -332,8 +332,14 @@ def _api_error_message(response) -> str:
     return message[:150] or "no details"
 
 
-def request_embedding(text: str, config: dict) -> list[float]:
-    """Embed text with the configured model. Raises SemanticSearchUnavailable on failure."""
+def request_embedding(text: str, config: dict, input_type: str = "document") -> list[float]:
+    """Embed text with the configured model. Raises SemanticSearchUnavailable on failure.
+
+    input_type is "document" for stored items and "query" for searches. Models
+    such as Voyage use it to embed short queries differently from documents,
+    which matters a lot for one-word queries like "auth". OpenRouter accepts it
+    for every model, and models without the distinction ignore it.
+    """
     try:
         response = httpx.post(
             config["endpoint"],
@@ -344,6 +350,7 @@ def request_embedding(text: str, config: dict) -> list[float]:
             json={
                 "model": config["model"],
                 "input": text,
+                "input_type": input_type,
             },
             timeout=30.0,
         )
@@ -362,14 +369,14 @@ def request_embedding(text: str, config: dict) -> list[float]:
         ) from e
 
 
-def get_embedding(text: str, config: dict = None) -> Optional[list[float]]:
+def get_embedding(text: str, config: dict = None, input_type: str = "document") -> Optional[list[float]]:
     """Embedding vector for text, or None if no API key is set or the request fails."""
     if config is None:
         config = get_embedding_config()
     if not config.get("api_key"):
         return None
     try:
-        return request_embedding(text, config)
+        return request_embedding(text, config, input_type)
     except SemanticSearchUnavailable:
         return None
 
@@ -531,7 +538,7 @@ def _semantic_search(kind: str, query: str, db_path: Path, n_results: int) -> li
     except Exception as e:
         raise SemanticSearchUnavailable(f"the search index couldn't be opened ({type(e).__name__})") from e
 
-    embedding = request_embedding(query, config)
+    embedding = request_embedding(query, config, input_type="query")
     try:
         results = collection.query(
             query_embeddings=[embedding],
