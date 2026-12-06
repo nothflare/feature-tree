@@ -6,17 +6,17 @@ A feature tree is read by agents who start cold: planners, builders, reviewers a
 
 ## Write at two moments
 
-1. When a direction is chosen, add it as a `planned` feature or workflow. Describe the direction in plain words: what it does and what the user sees. Leave out how the prototype was built.
-2. When an implementation run is done and its checks pass, record the files, code symbols and dependencies, and set the status to `active`.
+1. When a direction is chosen, add it as a `planned` feature or workflow. Describe the direction in plain words: what it does and what the user sees. Link the chosen prototype with `links`, so builders can find the design they implement. Leave out how the prototype was built.
+2. When an implementation run is done and its checks pass, record the files, code symbols and dependencies, and set the status to `active`. Link the build plan and pictures of the result.
 
 After that, update an entry only when converged code changes it: a mending pass, a refactor, or a removal, which archives it.
 
 ## Don't write
 
-- Prototypes, their files or their technical details
+- Prototypes' files or technical details (link the chosen prototype instead)
 - Design alternatives that weren't chosen
-- Who is working on what, lanes, rounds or progress
-- Plans, reviews, findings and research
+- Who is working on what, lanes, rounds or progress. Feature Tree reads this from git: `lanes` and the map's Lanes view show which features each worktree is changing
+- The contents of plans, reviews, findings and research (link the plan instead)
 - Decisions and their reasons, which belong in the project's own notes (in reality.management, `.work/DECISIONS.md`)
 
 ## Example: one round in reality.management
@@ -26,9 +26,9 @@ After that, update an entry only when converged code changes it: a mending pass,
 | The owner describes what they want | Nothing |
 | Three designers each make a browser prototype | Nothing |
 | The owner reacts, and there are more rounds of stills | Nothing |
-| The owner chooses a direction | The manager adds it: planned features and the workflow, in one `index` call |
-| A planner writes a build plan | Nothing is written. The planner searches the tree and reads entries before reading code |
-| Builders implement in parallel lanes (notes-map6, notes-sheet6) | Each builder records its features when its run is done and its checks pass: files, symbols, uses, status `active` |
+| The owner chooses a direction | The manager adds it: planned features and the workflow, in one `index` call, linked to the chosen prototype |
+| A planner writes a build plan | Nothing is written. The planner searches the tree, reads entries before reading code, and checks `lanes` for other lanes changing the same features |
+| Builders implement in parallel lanes (notes-map6, notes-sheet6) | Nothing while they work; `lanes` shows from git which features each lane is changing. When a run is done and its checks pass, its builder records files, symbols, uses and status `active`, and links the plan and pictures of the result |
 | A reviewer reports faults and a mending pass fixes them | The mending builder updates the entries if files or symbols changed. The review isn't recorded |
 | A lane is dropped | Nothing, if it never finished. If it had recorded entries, correct or archive them |
 | The owner tries the build and wants it redone | Nothing until the next direction is chosen and the next run is done. Then update the entries |

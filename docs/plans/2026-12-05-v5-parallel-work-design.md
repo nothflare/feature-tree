@@ -26,9 +26,16 @@ So the model stays as it is: features are atomic capabilities pointing to code, 
 6. **The visual map.** `.feat-tree/map.html` is regenerated on every write. It is one self-contained file with no server, opened from Finder. Features are grouped by workflow and by ID prefix, coloured by status, with stale entries marked, dependencies highlighted on hover, and a detail panel with the full entry. A `map` tool regenerates it and returns its path.
 7. **Instructions.** The server instructions and skills say when to write: when a direction is chosen, and when an implementation run is done. They say not to record prototypes.
 
+## Added after review
+
+The reality.management manager's note asked for a view of who is working on what in each lane, and for links from features to their prototype folders, plans and pictures. The owner agreed with both:
+
+- **Links.** Features and workflows link to the chosen prototype (recorded with the direction) and to the build plan and pictures of the result (recorded with the run). These are pointers to converged choices; alternatives are still not recorded.
+- **Lanes, read from git.** Nothing is recorded. For each worktree, Feature Tree takes the files changed since it branched off (from the branch git recorded at creation), matches them to features, and shows the lane's latest commit and last activity. The `lanes` tool, `get_feature`, search, the session summary and the map's Lanes view show it, with features changed in more than one lane flagged.
+
 ## Not included
 
-- No states or records for prototyping, variants or who is working on what. Those change too fast and belong in context.
+- No states or records for prototyping, variants or progress. Those change too fast and belong in context.
 - No free tags or facets. Workflows are the user-facing grouping.
 
 ## Build order

@@ -27,9 +27,9 @@ Feature Tree connects human intent to code. Workflows are user journeys (broad c
 
 Feature Tree records what has converged, so agents don't have to rediscover it.
 
-- When a direction is chosen, add it as a `planned` feature or workflow, described by that direction.
-- When an implementation run is done and its checks pass, record the files, code symbols and dependencies, and set the status to `active`.
-- Don't record prototypes, design alternatives or work in progress. They change too fast; keep them in the conversation and the briefs.
+- When a direction is chosen, add it as a `planned` feature or workflow, described by that direction, and link the chosen prototype with `links`.
+- When an implementation run is done and its checks pass, record the files, code symbols and dependencies, set the status to `active`, and link the build plan and pictures of the result.
+- Don't record prototypes' details, design alternatives or work in progress. They change too fast; keep them in the conversation and the briefs. Who is changing what is read from git (`lanes`), so it needs no recording.
 
 ## Working with it
 

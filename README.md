@@ -37,7 +37,9 @@ Projects are now built by many agents at once: designers prototyping three direc
 
 [docs/logging-scope.md](docs/logging-scope.md) spells this out with a worked example of one round of parallel work.
 
-Many agents can write at once. All worktrees of a repository share the main checkout's map, list fields can be added to without overwriting each other, and `index` writes a whole batch in one call. Each entry says when it may no longer match the code, and when its code is only on another branch.
+Many agents can write at once. All worktrees of a repository share the main checkout's map, list fields can be added to without overwriting each other, and `index` writes a whole batch in one call. Each entry says when it may no longer match the code, and when its code is only on another branch. Entries link to the chosen prototype, the build plan and pictures of the result.
+
+Who is working on what is read from git, not recorded: for each worktree, Feature Tree matches the files changed since it branched off to features, and shows the lane's latest commit and features changed in more than one lane.
 
 ## How It Works
 
@@ -141,6 +143,7 @@ You can also set the key and the other options as environment variables, for exa
 | `get_feature(id)` | Files, symbols, dependencies, what depends on this |
 | `get_workflow(id)` | Steps, purpose, which features are ready vs blocked |
 | `map()` | Rewrite the visual map and return its path |
+| `lanes()` | Which features each git worktree is changing, read from git |
 
 ### Create/Update
 
@@ -158,7 +161,7 @@ A list field passed directly replaces the whole list. To add or remove items wit
 
 ### Visual map
 
-Every change rewrites `.feat-tree/map.html`, a single page you open from Finder; it reloads itself when you come back to its tab. Journeys are drawn as transit lines through their features: filled stations are built, rings are planned, pills are on several journeys, an amber halo marks an entry that may be stale, and a dashed stretch is not built yet. A second view groups features by category or journey, and clicking anything shows the full entry.
+Every change rewrites `.feat-tree/map.html`, a single page you open from Finder; it reloads itself when you come back to its tab. Journeys are drawn as transit lines through their features: filled stations are built, rings are planned, pills are on several journeys, an amber halo marks an entry that may be stale, and a dashed stretch is not built yet. A second view groups features by category or journey, a Lanes view shows which features each worktree is changing, and clicking anything shows the full entry, with linked pictures as thumbnails.
 
 ### Freshness
 
