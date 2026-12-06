@@ -80,32 +80,36 @@ A workflow is blocked while any feature it depends on is `planned`, and broken i
 `being_modified` (building, refactoring, fixing or extending) marks a feature whose work isn't finished, so the next session or agent knows to continue it. Set it back to `none` when the work is done. `important_message` is a note for whoever works on the feature next.
 """
 
-def _embedding_status_callback(item_type: str, item_id: str, status: dict):
-    """Callback from background embedding worker to update DB status."""
-    # Worker has its own DB connection, this uses a fresh one for status updates
-    db = get_db()
-    try:
-        status_json = json.dumps(status)
-        if item_type == "feature":
-            db.update_feature(item_id, embedding_status=status_json)
-        else:
-            db.update_workflow(item_id, embedding_status=status_json)
-    except Exception:
-        pass  # Best effort - don't crash worker
-    finally:
-        db.close()
-
-
 _embed_worker_started = False
 
 
 def _ensure_embed_worker():
-    """Start embedding worker if not already running."""
+    """Start the background embedding worker for this project, if a key is set.
+
+    On start, the worker also queues every item missing from the current
+    model's index, so a new key or model fills the index without other steps.
+    """
     global _embed_worker_started
-    if not _embed_worker_started:
-        db_path = get_feat_tree_dir()
-        embeddings.start_embed_worker(db_path, _embedding_status_callback)
-        _embed_worker_started = True
+    if _embed_worker_started or not embeddings.get_embedding_config().get("api_key"):
+        return
+    db_path = get_feat_tree_dir()
+
+    def on_status(item_type: str, item_id: str, status: dict):
+        # The worker runs in its own thread, so open a connection to this project's database.
+        db = FeatureDB(str(db_path / "features.db"))
+        try:
+            status_json = json.dumps(status)
+            if item_type == "feature":
+                db.update_feature(item_id, embedding_status=status_json)
+            else:
+                db.update_workflow(item_id, embedding_status=status_json)
+        except Exception:
+            pass  # Best effort - don't crash the worker
+        finally:
+            db.close()
+
+    embeddings.start_embed_worker(db_path, on_status)
+    _embed_worker_started = True
 
 
 def get_project_root() -> Path:
@@ -216,6 +220,7 @@ def search_features(query: str) -> str:
     Returns: id, name, status, parent_id, the start of the description, uses_count."""
     if not tree_exists():
         return NO_TREE
+    _ensure_embed_worker()
     db = get_db()
     try:
         db_path = get_feat_tree_dir()
@@ -512,6 +517,7 @@ def search_workflows(query: str) -> str:
     Returns: id, name, status, parent_id, the start of the description."""
     if not tree_exists():
         return NO_TREE
+    _ensure_embed_worker()
     db = get_db()
     try:
         db_path = get_feat_tree_dir()

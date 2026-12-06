@@ -1,6 +1,7 @@
 # feature_tree/embeddings.py
 """Semantic search using ChromaDB + OpenRouter API for embeddings."""
 
+import hashlib
 import json
 import os
 import time
@@ -23,6 +24,8 @@ _embed_worker: threading.Thread = None
 _embed_worker_stop = threading.Event()
 _db_path_for_worker: Path = None
 
+DEFAULT_MODEL = "mongodb/voyage-4-large"
+
 # Retry configuration
 MAX_RETRY_ATTEMPTS = 3
 RETRY_BACKOFF_BASE = 2  # seconds, doubles each attempt: 2, 4, 8
@@ -44,6 +47,16 @@ def _embedding_worker(status_callback: Callable[[str, str, dict], None]):
     Polls DB for ready jobs, processes them, handles retries with backoff.
     Survives restarts - pending jobs are persisted in SQLite.
     """
+    db = _get_worker_db()
+    if db is not None:
+        try:
+            db.reset_embed_queue_for_startup()
+            sync_index(db, _db_path_for_worker)
+        except Exception:
+            pass
+        finally:
+            db.close()
+
     while not _embed_worker_stop.is_set():
         db = _get_worker_db()
         if db is None:
@@ -148,16 +161,6 @@ def start_embed_worker(db_path: Path, status_callback: Callable[[str, str, dict]
 
     _db_path_for_worker = db_path
 
-    # Reset stale jobs from previous session for fresh retry
-    db = _get_worker_db()
-    if db:
-        try:
-            db.reset_embed_queue_for_startup()
-        except Exception:
-            pass
-        finally:
-            db.close()
-
     _embed_worker_stop.clear()
     _embed_worker = threading.Thread(
         target=_embedding_worker,
@@ -235,12 +238,12 @@ def get_embedding_config() -> dict:
 
     Environment variables:
     - FT_EMBEDDING_ENDPOINT: OpenRouter API endpoint (default: https://openrouter.ai/api/v1/embeddings)
-    - FT_EMBEDDING_MODEL: Model to use (default: openai/text-embedding-3-small)
+    - FT_EMBEDDING_MODEL: Model to use (default: mongodb/voyage-4-large)
     - FT_EMBEDDING_API_KEY: API key for OpenRouter (or the plugin's embedding_api_key setting)
     """
     return {
         "endpoint": os.environ.get("FT_EMBEDDING_ENDPOINT", "https://openrouter.ai/api/v1/embeddings"),
-        "model": os.environ.get("FT_EMBEDDING_MODEL", "openai/text-embedding-3-small"),
+        "model": os.environ.get("FT_EMBEDDING_MODEL", DEFAULT_MODEL),
         "api_key": _get_api_key(),
     }
 
@@ -262,6 +265,58 @@ def get_chroma_client(db_path: Path):
         _chroma_client = chromadb.PersistentClient(path=str(chroma_path))
 
     return _chroma_client
+
+
+def collection_name(kind: str, model: str) -> str:
+    """The Chroma collection for one kind of item ("features" or "workflows") and one model.
+
+    Vectors from different models can't be compared, and usually differ in size,
+    so each model gets its own collection.
+    """
+    digest = hashlib.sha1(model.encode("utf-8")).hexdigest()[:12]
+    return f"{kind}-{digest}"
+
+
+def get_collection(client, kind: str, model: str):
+    return client.get_or_create_collection(
+        collection_name(kind, model), metadata={"model": model}, embedding_function=None
+    )
+
+
+def drop_other_collections(client, model: str) -> list[str]:
+    """Delete collections built with other models, including the unversioned v3 ones."""
+    keep = {collection_name("features", model), collection_name("workflows", model)}
+    dropped = []
+    for collection in client.list_collections():
+        name = getattr(collection, "name", collection)
+        is_ours = name in ("features", "workflows") or name.startswith(("features-", "workflows-"))
+        if is_ours and name not in keep:
+            client.delete_collection(name)
+            dropped.append(name)
+    return dropped
+
+
+def sync_index(db, db_path: Path) -> int:
+    """Queue every active item that the current model's index doesn't have yet.
+
+    This rebuilds the index after a model change, and embeds items that were
+    added while no API key was set. Returns the number of items queued.
+    """
+    config = get_embedding_config()
+    if not config.get("api_key"):
+        return 0
+    client = get_chroma_client(db_path)
+    if client is None:
+        return 0
+
+    drop_other_collections(client, config["model"])
+    queued = 0
+    for item_type, kind in (("feature", "features"), ("workflow", "workflows")):
+        indexed = set(get_collection(client, kind, config["model"]).get(include=[])["ids"])
+        for item_id in db.list_active_ids(item_type):
+            if item_id not in indexed and db.queue_embed_job(item_type, item_id):
+                queued += 1
+    return queued
 
 
 def get_embedding(text: str, config: dict = None) -> Optional[list[float]]:
@@ -378,7 +433,7 @@ def embed_feature(feature: dict, db_path: Path) -> bool:
     if client is None:
         return False
 
-    collection = client.get_or_create_collection("features")
+    collection = get_collection(client, "features", config["model"])
 
     collection.upsert(
         ids=[feature["id"]],
@@ -410,7 +465,7 @@ def embed_workflow(workflow: dict, db_path: Path) -> bool:
     if client is None:
         return False
 
-    collection = client.get_or_create_collection("workflows")
+    collection = get_collection(client, "workflows", config["model"])
 
     collection.upsert(
         ids=[workflow["id"]],
@@ -444,7 +499,7 @@ def search_features_semantic(query: str, db_path: Path, n_results: int = 10) -> 
         return []
 
     try:
-        collection = client.get_or_create_collection("features")
+        collection = get_collection(client, "features", config["model"])
 
         results = collection.query(
             query_embeddings=[embedding],
@@ -474,7 +529,7 @@ def search_workflows_semantic(query: str, db_path: Path, n_results: int = 10) ->
         return []
 
     try:
-        collection = client.get_or_create_collection("workflows")
+        collection = get_collection(client, "workflows", config["model"])
 
         results = collection.query(
             query_embeddings=[embedding],
@@ -499,7 +554,7 @@ def delete_feature_embedding(feature_id: str, db_path: Path) -> bool:
         return False
 
     try:
-        collection = client.get_or_create_collection("features")
+        collection = get_collection(client, "features", config["model"])
         collection.delete(ids=[feature_id])
         return True
     except Exception:
@@ -518,7 +573,7 @@ def delete_workflow_embedding(workflow_id: str, db_path: Path) -> bool:
         return False
 
     try:
-        collection = client.get_or_create_collection("workflows")
+        collection = get_collection(client, "workflows", config["model"])
         collection.delete(ids=[workflow_id])
         return True
     except Exception:

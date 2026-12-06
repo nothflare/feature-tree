@@ -307,6 +307,12 @@ class FeatureDB:
         self.conn.commit()
         return self.get_feature(id)
 
+    def list_active_ids(self, item_type: str) -> list[str]:
+        """IDs of features or workflows that aren't archived."""
+        table = {"feature": "features", "workflow": "workflows"}[item_type]
+        rows = self.conn.execute(f"SELECT id FROM {table} WHERE status != 'archived'").fetchall()
+        return [row[0] for row in rows]
+
     def count_entries(self) -> dict:
         """Count features and workflows that aren't archived."""
         features = self.conn.execute(

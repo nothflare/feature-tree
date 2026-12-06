@@ -76,7 +76,7 @@ def test_get_embedding_config(monkeypatch):
 
     config = embeddings.get_embedding_config()
     assert config["endpoint"] == "https://openrouter.ai/api/v1/embeddings"
-    assert config["model"] == "openai/text-embedding-3-small"
+    assert config["model"] == embeddings.DEFAULT_MODEL == "mongodb/voyage-4-large"
     assert config["api_key"] == ""
 
     monkeypatch.setenv("FT_EMBEDDING_ENDPOINT", "https://custom.api/embeddings")
