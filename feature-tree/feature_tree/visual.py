@@ -4,7 +4,7 @@
 Every feature is a dot on one sheet, grouped by the first part of its ID, so the
 whole project fits on one screen; a reader beside it shows any entry, journey or
 lane, and selecting one marks on the sheet what it uses, what uses it, a
-journey's route, a lane's changes or the stale entries.
+journey's features, a lane's changes or the stale entries.
 """
 from __future__ import annotations
 
@@ -167,7 +167,6 @@ TEMPLATE = r"""<!doctype html>
   --orange-ink: #B35F00;
   --green: #1F9D55;
   --red: #E0352B;
-  --grain-opacity: 0.045;
   --font: system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -179,7 +178,6 @@ TEMPLATE = r"""<!doctype html>
     --hair: rgba(255, 255, 255, 0.09); --fill: rgba(255, 255, 255, 0.06); --fill-2: rgba(255, 255, 255, 0.10);
     --dot: #C9C9CF; --dot-away: rgba(201, 201, 207, 0.34); --tag: #F2F2F4; --tag-ink: #1C1C1E;
     --blue: #3D9BFF; --purple: #C08AF5; --orange: #FF9A2E; --orange-ink: #FFA94D; --green: #38C172; --red: #FF5A4F;
-    --grain-opacity: 0.06;
   }
 }
 :root.dark {
@@ -188,7 +186,6 @@ TEMPLATE = r"""<!doctype html>
   --hair: rgba(255, 255, 255, 0.09); --fill: rgba(255, 255, 255, 0.06); --fill-2: rgba(255, 255, 255, 0.10);
   --dot: #C9C9CF; --dot-away: rgba(201, 201, 207, 0.34); --tag: #F2F2F4; --tag-ink: #1C1C1E;
   --blue: #3D9BFF; --purple: #C08AF5; --orange: #FF9A2E; --orange-ink: #FFA94D; --green: #38C172; --red: #FF5A4F;
-  --grain-opacity: 0.06;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -208,16 +205,11 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .search { margin: 0 14px 10px; position: relative; }
 .search input {
   width: 100%; height: 28px; border-radius: 7px; border: 0; background: var(--fill-2);
-  padding: 0 28px 0 28px; font: inherit; color: var(--ink); outline: none;
+  padding: 0 10px 0 28px; font: inherit; color: var(--ink); outline: none;
 }
 .search input:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 35%, transparent); background: var(--card); }
 .search input::placeholder { color: var(--ink-3); }
 .search svg { position: absolute; left: 9px; top: 8px; width: 12px; height: 12px; stroke: var(--ink-3); fill: none; stroke-width: 1.6; }
-.search kbd {
-  position: absolute; right: 7px; top: 6px; font: 10.5px/16px var(--font); color: var(--ink-3);
-  border: 1px solid var(--hair); border-radius: 4px; padding: 0 5px;
-}
-.search input:focus ~ kbd, .search input:not(:placeholder-shown) ~ kbd { display: none; }
 .nav { overflow-y: auto; padding: 0 10px 24px; flex: 1; min-height: 0; }
 .nav h2 {
   margin: 18px 10px 4px; font-size: 11px; font-weight: 600; color: var(--ink-3);
@@ -240,7 +232,6 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .row.wrap .t { white-space: normal; line-height: 17px; }
 .row.wrap .sym { margin-top: 7px; }
 .row.wrap .n { margin-top: 1px; }
-.nav .note { margin: 4px 10px 0; font-size: 11px; color: var(--ink-3); }
 .sym { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--dot); }
 .sym.ring { background: none; border: 1.5px solid var(--dot); }
 .sym.orange { background: var(--orange); }
@@ -262,20 +253,13 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .results .none { padding: 8px 10px; color: var(--ink-2); }
 
 /* Field */
-.app { position: relative; }
 .side, .reader { position: relative; z-index: 1; }
 .field { position: relative; overflow: auto; min-width: 0; }
-.app::before {
-  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: var(--grain-opacity); z-index: 0;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1.4 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
-}
 .sheet { position: relative; z-index: 2; padding: 28px 36px 40px; column-gap: 30px; }
 .cat { break-inside: avoid; padding: 0 0 19px; }
 .cat h3 { margin: 0 0 7px; font-size: 12px; font-weight: 600; line-height: 16px; }
-.cat h3 button { display: inline-flex; gap: 6px; align-items: baseline; color: var(--ink); max-width: 100%; }
-.cat h3 button .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat h3 button { color: var(--ink); max-width: 100%; }
 .cat h3 button:hover .t { text-decoration: underline; text-decoration-color: var(--ink-3); text-underline-offset: 2px; }
-.cat h3 .n { font-weight: 400; color: var(--ink-3); font-size: 11px; font-variant-numeric: tabular-nums; }
 .dots { display: flex; flex-wrap: wrap; margin-left: -3px; }
 .d { width: 14px; height: 14px; position: relative; flex: none; }
 .d::after {
@@ -314,7 +298,6 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .d.on.planned.uses::after { box-shadow: inset 0 0 0 1.5px var(--blue); }
 .d.on.planned.usedby::after { box-shadow: inset 0 0 0 1.5px var(--purple); }
 .d.on.stop::after { background: var(--blue); }
-.d.on.stop.first::after { box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 28%, transparent); }
 .d.on.stop.planned::after { background: var(--card); box-shadow: inset 0 0 0 2px var(--blue); }
 .d.on.stale::after { background: var(--orange); box-shadow: none; }
 .d.on.lane::after { background: var(--green); }
@@ -323,18 +306,6 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .d.on.found::after { background: var(--ink); }
 .d.on.found.planned::after { background: none; box-shadow: inset 0 0 0 1.5px var(--ink); }
 
-.overlay { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; z-index: 1; }
-.overlay path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.overlay .rel { stroke-width: 1; opacity: 0.5; }
-.overlay .rel.uses { stroke: var(--blue); }
-.overlay .rel.usedby { stroke: var(--purple); }
-.overlay .route { stroke: var(--blue); stroke-width: 1.6; opacity: 0.75; }
-.overlay .num {
-  font: 600 9px/1 var(--font); fill: var(--blue); letter-spacing: -0.02em; font-variant-numeric: tabular-nums;
-  paint-order: stroke; stroke: var(--ground); stroke-width: 3px; stroke-linejoin: round;
-}
-.ready .overlay .num { animation: num-in 240ms ease both; }
-@keyframes num-in { from { opacity: 0; } }
 .selring {
   position: absolute; left: 0; top: 0; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%;
   box-shadow: 0 0 0 2px var(--blue); pointer-events: none; z-index: 3; opacity: 0;
@@ -377,7 +348,6 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .lede { margin: 0 0 14px; font-size: 13.5px; line-height: 1.55; }
 .quiet { color: var(--ink-2); }
 .callout { margin: 0 0 14px; padding: 8px 12px; border-radius: 8px; font-size: 12px; line-height: 1.5; background: var(--fill); }
-.callout.orange { background: color-mix(in srgb, var(--orange) 10%, transparent); color: var(--orange-ink); }
 .page h4 {
   margin: 22px 0 6px; font-size: 11px; font-weight: 600; color: var(--ink-3);
   display: flex; align-items: center; gap: 7px;
@@ -410,9 +380,6 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
 .links img { display: block; max-width: 100%; max-height: 220px; margin: 4px 0; border-radius: 8px; border: 1px solid var(--hair); }
 .big { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; margin: 2px 0 6px; line-height: 1.15; }
 .facts { margin: 18px -8px 0; }
-.legend { display: flex; gap: 18px; margin-top: 26px; font-size: 11.5px; color: var(--ink-2); }
-.legend span { display: inline-flex; align-items: center; gap: 7px; }
-.hint { margin-top: 10px; font-size: 11.5px; color: var(--ink-3); line-height: 1.5; }
 .empty-note { color: var(--ink-2); font-size: 13px; line-height: 1.55; }
 
 @media (prefers-reduced-motion: reduce) {
@@ -438,13 +405,11 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     <div class="search">
       <svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="5" cy="5" r="3.9"/><path d="M8 8l3 3"/></svg>
       <input id="q" type="search" placeholder="Find an entry" aria-label="Find an entry" autocomplete="off" spellcheck="false">
-      <kbd>/</kbd>
     </div>
     <div class="nav" id="nav"></div>
   </aside>
   <main class="field" id="field">
     <div class="sheet" id="sheet"></div>
-    <svg class="overlay" id="overlay"></svg>
     <div class="selring" id="ring"></div>
     <div class="tag" id="tag"></div>
   </main>
@@ -508,7 +473,6 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     planned: entries.filter(f => f.status === "planned").length,
     stale: entries.filter(f => f.stale.length).length,
     away: entries.filter(isAway).length,
-    archived: features.length - live.length + D.journeys.filter(j => j.status === "archived").length,
   };
   const plannedIn = j => j.features.filter(id => byId.get(id) && byId.get(id).status === "planned").length;
   const archivedIn = j => j.features.filter(id => byId.get(id) && byId.get(id).status === "archived").length;
@@ -549,16 +513,14 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     if (counts.planned) h += navRow("planned", `<i class="sym ring"></i>`, "Planned", `<span class="n">${counts.planned}</span>`);
     if (counts.away) h += navRow("away", `<i class="sym away"></i>`, "On other branches", `<span class="n">${counts.away}</span>`);
     if (counts.stale) h += navRow("stale", `<i class="sym orange"></i>`, "May be stale", `<span class="n">${counts.stale}</span>`);
-    if (counts.archived) h += navRow("archived", `<i class="sym grey"></i>`, "Archived", `<span class="n">${counts.archived}</span>`);
-    if (lanes.length) {
-      const order = { "in progress": 0, track: 1, parked: 2 };
-      const shown = lanes.filter(l => l.state in order).sort((a, b) => order[a.state] - order[b.state] || b.lastActive - a.lastActive);
-      const idle = lanes.filter(l => !(l.state in order));
+    const order = { "in progress": 0, track: 1, parked: 2 };
+    const shown = lanes.filter(l => l.state in order).sort((a, b) => order[a.state] - order[b.state] || b.lastActive - a.lastActive);
+    if (shown.length) {
       h += `<h2><span>Lanes</span><span>${shown.length}</span></h2>`;
       h += shown.map(l => {
         const c = laneClashes(l).length;
         if (l.state === "parked") {
-          return navRow("l:" + l.branch, `<i class="sym grey"></i>`, esc(l.branch), `<span class="n">parked</span>`, "quiet");
+          return navRow("l:" + l.branch, `<i class="sym grey"></i>`, esc(l.branch), "", "quiet");
         }
         const sub = l.state === "track"
           ? `track, ${plural(l.features.length, "feature")} since ${esc(l.base)}`
@@ -566,15 +528,14 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
         return navRow("l:" + l.branch, `<i class="sym ${l.state === "track" ? "ring" : "green"}"></i>`,
           `${esc(l.branch)}<span class="sub">${sub}</span>`, "", "two");
       }).join("");
-      if (idle.length) h += `<p class="note">${plural(idle.length, "lane")} without changes</p>`;
     }
     const js = journeys.filter(j => j.status !== "archived");
     if (js.length) {
       h += `<h2><span>Journeys</span><span>${js.length}</span></h2>`;
       h += js.map(j => {
         const p = plannedIn(j);
-        return navRow("j:" + j.id, `<i class="sym line${j.status === "planned" || p ? " planned" : ""}"></i>`, esc(j.name),
-          p ? `<span class="n">${p} to build</span>` : "", "wrap");
+        return navRow("j:" + j.id, "", esc(j.name),
+          p ? `<span class="n">${p} to build</span>` : j.status === "planned" ? `<span class="n">planned</span>` : "", "wrap");
       }).join("");
     }
     return h;
@@ -633,10 +594,9 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
   function renderSheet() {
     const sheet = $("sheet");
     sheet.classList.toggle("named", named);
-    sheet.innerHTML = catList.map(c => {
-      const n = c.feats.filter(f => f.status !== "archived").length;
+    sheet.innerHTML = catList.filter(c => c.feats.some(f => f.status !== "archived")).map(c => {
       const dots = c.feats.map(f => `<button type="button" class="${esc(dotClass(f))}" data-f="${esc(f.id)}" aria-label="${esc(f.name)}">${named ? `<span class="t"><b>${esc(f.name)}</b>${f.description ? `<small>${esc(f.description)}</small>` : ""}</span>` : ""}</button>`).join("");
-      return `<section class="cat" data-cat="${esc(c.key)}"><h3><button type="button" data-cat="${esc(c.key)}"><span class="t">${esc(c.title)}</span><span class="n">${n}</span></button></h3><div class="dots">${dots}</div></section>`;
+      return `<section class="cat" data-cat="${esc(c.key)}"><h3><button type="button" data-cat="${esc(c.key)}"><span class="t">${esc(c.title)}</span></button></h3><div class="dots">${dots}</div></section>`;
     }).join("");
     layout();
   }
@@ -674,7 +634,6 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     const on = new Map();
     const hitCats = new Set();
     const add = (id, cls) => { if (byId.has(id)) { on.set(id, (on.get(id) || "") + " " + cls); hitCats.add(catOf(id).key); } };
-    let route = null;
     if (mode === "sel") {
       const f = byId.get(S.sel);
       add(f.id, "self");
@@ -682,13 +641,13 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
       f.usedBy.forEach(id => add(id, "usedby"));
     } else if (mode === "search") {
       const h = activeHit();
-      if (h && h.kind === "j") { h.j.features.forEach((id, i) => add(id, i ? "stop" : "stop first")); route = h.j.features; }
+      if (h && h.kind === "j") h.j.features.forEach(id => add(id, "stop"));
       else results.forEach(r => { if (r.kind === "f") add(r.id, "found"); });
     } else if (mode === "cat") {
       catOf(S.sel).feats.forEach(f => add(f.id, "found"));
     } else if (mode === "j") {
       const j = jById.get(S.focus.slice(2));
-      if (j) { j.features.forEach((id, i) => add(id, i ? "stop" : "stop first")); route = j.features; }
+      if (j) j.features.forEach(id => add(id, "stop"));
     } else if (mode === "l") {
       const l = laneBy.get(S.focus.slice(2));
       if (l) l.features.forEach(id => add(id, clashes[id] && clashes[id].includes(l.branch) ? "clash" : "lane"));
@@ -698,100 +657,28 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
       entries.filter(f => f.stale.length).forEach(f => add(f.id, "stale"));
     } else if (mode === "away") {
       entries.filter(isAway).forEach(f => add(f.id, "found"));
-    } else if (mode === "archived") {
-      features.filter(f => f.status === "archived").forEach(f => add(f.id, "found"));
     }
     sheet.classList.toggle("mode", Boolean(mode));
-    sheet.classList.toggle("show-archived", mode === "archived" || (mode === "sel" && byId.get(S.sel).status === "archived"));
+    sheet.classList.toggle("show-archived", mode === "sel" && byId.get(S.sel).status === "archived");
     for (const el of sheet.querySelectorAll(".d")) {
       const extra = on.get(el.dataset.f);
       el.className = `${dotClass(byId.get(el.dataset.f))}${extra !== undefined ? " on" + extra : ""}`;
     }
     for (const el of sheet.querySelectorAll(".cat")) el.classList.toggle("hit", hitCats.has(el.dataset.cat));
-    drawOverlay(mode, route);
+    markSelection(mode);
   }
 
-  function drawOverlay(mode, route) {
-    const svg = $("overlay"), sheet = $("sheet");
-    svg.setAttribute("width", sheet.scrollWidth);
-    svg.setAttribute("height", sheet.scrollHeight);
-    svg.innerHTML = "";
+  function markSelection(mode) {
     const ring = $("ring");
-    const ns = "http://www.w3.org/2000/svg";
-    const paths = [];
-    const curve = (a, b) => {
-      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-      const dx = b.x - a.x, dy = b.y - a.y;
-      const bend = 0.18;
-      return `M${a.x},${a.y} Q${mx - dy * bend},${my + dx * bend} ${b.x},${b.y}`;
-    };
     if (mode === "sel") {
-      const f = byId.get(S.sel);
-      const me = centerOf(f.id);
-      if (me) {
-        const fr = $("field");
-        if (me.y < fr.scrollTop + 20 || me.y > fr.scrollTop + fr.clientHeight - 20) fr.scrollTo({ top: Math.max(0, me.y - fr.clientHeight / 3), behavior: document.body.classList.contains("ready") ? "smooth" : "auto" });
-        ring.style.transform = `translate(${me.x}px, ${me.y}px)`;
-        ring.classList.add("show");
-        if (!named || f.uses.length + f.usedBy.length <= 40) {
-          for (const id of f.uses) { const o = centerOf(id); if (o) paths.push(["rel uses", curve(me, o)]); }
-          for (const id of f.usedBy) { const o = centerOf(id); if (o) paths.push(["rel usedby", curve(o, me)]); }
-        }
-      } else ring.classList.remove("show");
+      const me = centerOf(S.sel);
+      if (!me) { ring.classList.remove("show"); return; }
+      const fr = $("field");
+      if (me.y < fr.scrollTop + 20 || me.y > fr.scrollTop + fr.clientHeight - 20) fr.scrollTo({ top: Math.max(0, me.y - fr.clientHeight / 3), behavior: document.body.classList.contains("ready") ? "smooth" : "auto" });
+      ring.style.transform = `translate(${me.x}px, ${me.y}px)`;
+      ring.classList.add("show");
     } else if (mode === "search" && activeFeature()) placeRing(activeFeature().id);
     else ring.classList.remove("show");
-    const labels = [];
-    if (route) {
-      const stops = route.map((id, i) => ({ id, i, p: centerOf(id) })).filter(s => s.p);
-      let run = 0;
-      if (stops.length) stops[0].run = 0;
-      if (stops.length > 1) {
-        let d = `M${stops[0].p.x},${stops[0].p.y}`;
-        for (let i = 1; i < stops.length; i++) {
-          const a = stops[i - 1].p, b = stops[i].p;
-          const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
-          run += len;
-          stops[i].run = run;
-          if (!len) continue;
-          let k = Math.max(named ? 22 : 15, len * 0.16);
-          if (named && dy > 0) k = -k;
-          d += ` Q${(a.x + b.x) / 2 + dy / len * k},${(a.y + b.y) / 2 - dx / len * k} ${b.x},${b.y}`;
-        }
-        paths.push(["route", d]);
-      }
-      const at = new Map();
-      for (const s of stops) { if (!at.has(s.id)) at.set(s.id, { p: s.p, nums: [], run: s.run }); at.get(s.id).nums.push(s.i + 1); }
-      const near = (p, dy) => stops.some(o => Math.abs(o.p.x - p.x) < 6 && Math.abs(o.p.y - (p.y + dy)) < 6);
-      for (const { p, nums, run: r } of at.values()) {
-        const side = named ? "left" : !near(p, -14) && !near(p, -12) ? "above" : !near(p, 14) && !near(p, 12) ? "below" : "left";
-        labels.push({ p, side, text: nums.join(", "), delay: run ? 1 - Math.pow(1 - r / run, 0.4) : 0 });
-      }
-    }
-    const animate = document.body.classList.contains("ready") && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-    for (const [cls, d] of paths) {
-      const p = document.createElementNS(ns, "path");
-      p.setAttribute("class", cls);
-      p.setAttribute("d", d);
-      svg.appendChild(p);
-      if (animate) {
-        const len = p.getTotalLength();
-        p.style.strokeDasharray = len;
-        p.style.strokeDashoffset = len;
-        p.getBoundingClientRect();
-        p.style.transition = `stroke-dashoffset ${cls === "route" ? 900 : 520}ms cubic-bezier(0.3, 0.7, 0.2, 1)`;
-        p.style.strokeDashoffset = 0;
-      }
-    }
-    for (const l of labels) {
-      const t = document.createElementNS(ns, "text");
-      t.setAttribute("class", "num");
-      t.setAttribute("x", l.side === "left" ? l.p.x - 8 : l.p.x);
-      t.setAttribute("y", l.side === "above" ? l.p.y - 7 : l.side === "below" ? l.p.y + 13 : l.p.y + 3.5);
-      t.setAttribute("text-anchor", l.side === "left" ? "end" : "middle");
-      t.textContent = l.text;
-      if (animate) t.style.animationDelay = Math.round(l.delay * 900) + "ms";
-      svg.appendChild(t);
-    }
   }
 
   function placeRing(id) {
@@ -844,7 +731,6 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     else p.push(`<span class="pill">${symFor(f)}${{ active: "Built", planned: "Planned", archived: "Archived" }[f.status] || esc(f.status)}</span>`);
     if (f.stale.length) p.push(`<span class="pill orange"><i class="sym orange"></i>May be stale</span>`);
     if (changingIn.has(f.id)) p.push(`<span class="pill ${clashes[f.id] ? "red" : "green"}"><i class="sym" style="background:currentColor"></i>Changing in ${esc(changingIn.get(f.id).join(" and "))}</span>`);
-    if (f.confidence && f.confidence !== "high") p.push(`<span class="pill">Mapped with ${esc(f.confidence)} confidence</span>`);
     return `<div class="state">${p.join("")}</div>`;
   }
 
@@ -860,8 +746,6 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
 
   function callouts(f) {
     let h = "";
-    if (isAway(f)) h += `<p class="callout">Not in this checkout yet. Its code is on ${esc(branchesOf(f))}.</p>`;
-    if (f.stale.length) h += `<p class="callout orange">${esc(f.stale.join("; "))}</p>`;
     if (f.message) h += `<p class="callout">${esc(f.message)}</p>`;
     if (f.unfinished) h += `<p class="callout">Unfinished: ${esc(f.unfinished)}</p>`;
     return h;
@@ -883,7 +767,7 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     h += `<h4><i class="k usedby"></i>Used by ${f.usedBy.length ? `<span>${f.usedBy.length}</span>` : ""}</h4>${featureList(f.usedBy, "usedby")}`;
     if (f.journeys.length) {
       h += `<h4>Journeys</h4><div class="list">${f.journeys.map(id => jById.get(id)).filter(Boolean).map(j =>
-        `<button type="button" class="item" data-focus="j:${esc(j.id)}"><i class="sym line${plannedIn(j) ? " planned" : ""}"></i><span class="t"><b>${esc(j.name)}</b></span></button>`).join("")}</div>`;
+        `<button type="button" class="item" data-focus="j:${esc(j.id)}"><span class="t"><b>${esc(j.name)}</b></span></button>`).join("")}</div>`;
     }
     h += linkList(f.links);
     if (f.files.length) h += `<h4>Files</h4><ul class="code">${f.files.map(p => `<li>${esc(p)}</li>`).join("")}</ul>`;
@@ -894,7 +778,6 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
       h += `<h4>Code symbols <span>${f.symbols.length}</span></h4><ul class="code">${shown.map(s => `<li>${esc(s.name)}${s.location && !(sameFile && s.location === f.files[0]) ? ` <span class="w">${esc(s.location)}</span>` : ""}</li>`).join("")}</ul>`;
       if (f.symbols.length > shown.length) h += `<button type="button" class="more" data-more="symbols">Show all ${f.symbols.length}</button>`;
     }
-    if (f.elsewhere.length) h += `<h4>On other branches</h4><p class="notes">${esc(f.elsewhere.join("; "))}</p>`;
     return h;
   }
 
@@ -933,7 +816,7 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     const label = { "in progress": "Changed in the last 24 hours", track: "A track: other lanes branch from it", parked: "Parked: not merged, nothing in the last 24 hours", "no changes": "No changes" }[l.state] || l.state;
     let h = `<p class="eyebrow"><span>Lane from ${esc(l.base)}</span></p><h2>${esc(l.branch)}</h2>`;
     h += `<div class="state"><span class="pill${l.state === "in progress" ? " green" : ""}"><i class="sym ${l.state === "in progress" ? "green" : l.state === "track" ? "ring" : "grey"}"></i>${esc(label)}</span>${mine.length ? `<span class="pill red"><i class="sym" style="background:currentColor"></i>${mine.length} shared with other lanes</span>` : ""}</div>`;
-    h += `<p class="quiet" style="margin:0 0 6px;font-size:12px">${plural(l.commits, "commit")}, last active ${ago(l.lastActive)}${l.unmapped ? `. ${plural(l.unmapped, "changed file")} not in the tree` : ""}.</p>`;
+    h += `<p class="quiet" style="margin:0 0 6px;font-size:12px">${plural(l.commits, "commit")}, last active ${ago(l.lastActive)}.</p>`;
     if (l.subject) h += `<p class="lede">${esc(l.subject)}</p>`;
     if (mine.length) {
       const others = new Map();
@@ -944,7 +827,6 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     }
     const rest = l.features.filter(id => !mine.includes(id));
     h += `<h4><i class="sym green" style="width:7px;height:7px"></i>${mine.length ? "Changed only here" : "Changed"} <span>${rest.length}</span></h4>${featureList(rest, "lane", 12)}`;
-    h += `<p class="hint">Read from git when the map was written, ${esc(D.generated)}.</p>`;
     return h;
   }
 
@@ -973,13 +855,6 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
       return `<p class="eyebrow">Only on other branches</p><h2>${plural(list.length, "feature")} not in this checkout yet</h2><p class="quiet" style="margin:0 0 4px;font-size:12px">Built, with their code on branches that aren't merged here.</p>` +
         groupedList(list, f => `<small>${esc(branchesOf(f))}</small>`);
     }
-    if (S.focus === "archived") {
-      const list = features.filter(f => f.status === "archived");
-      const gone = D.journeys.filter(j => j.status === "archived");
-      let h = `<p class="eyebrow">Archived</p><h2>${plural(list.length + gone.length, "entry", "entries")} no longer used</h2>` + groupedList(list, () => "");
-      if (gone.length) h += `<p class="subhead">Journeys</p><div class="list">${gone.map(j => `<button type="button" class="item" data-focus="j:${esc(j.id)}"><i class="sym line planned"></i><span class="t"><b>${esc(j.name)}</b></span></button>`).join("")}</div>`;
-      return h;
-    }
     return null;
   }
 
@@ -991,7 +866,7 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     const js = journeys.filter(j => j.status !== "archived");
     const ready = js.filter(j => !plannedIn(j) && !archivedIn(j) && j.features.length && j.features.every(id => byId.has(id))).length;
     const nCats = catList.filter(c => c.feats.some(f => f.status !== "archived")).length;
-    let h = `<p class="eyebrow">${esc(D.project)}</p><p class="big">${plural(entries.length, "feature")}</p>`;
+    let h = `<p class="big">${plural(entries.length, "feature")}</p>`;
     const builtText = counts.away ? `${built - counts.away} built here, ${counts.away} built only on other branches` : `${built} built`;
     h += `<p class="lede quiet">${builtText}${counts.planned ? ` and ${counts.planned} planned` : ""}, in ${plural(nCats, "part")}${js.length ? `, on ${plural(js.length, "journey")}, ${ready === js.length ? "all ready" : `${ready} of them ready`}` : ""}.</p>`;
     const facts = [];
@@ -1001,8 +876,6 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
       facts.push(`<button type="button" class="item" data-focus="l:${esc(moving.sort((a, b) => b.lastActive - a.lastActive)[0].branch)}"><i class="sym green"></i><span class="t"><b>${plural(moving.length, "lane")} changed today</b><small>${nShared ? `${plural(nShared, "feature")} changed in more than one` : "No feature is changed in two of them"}</small></span></button>`);
     }
     if (facts.length) h += `<div class="facts list">${facts.join("")}</div>`;
-    const load = entries.filter(f => f.usedBy.length >= 3).sort((a, b) => b.usedBy.length - a.usedBy.length).slice(0, 5);
-    if (load.length && entries.length > 30) h += `<h4>Used most by other features</h4><div class="list">${load.map(f => item(f, `<small>used by ${f.usedBy.length}</small>`)).join("")}</div>`;
     return h;
   }
 
@@ -1023,7 +896,7 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     let bar = "";
     if (!peek && key !== "home") {
       let left = "";
-      if (back) left = `<button type="button" data-back aria-label="Back"><svg width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 1L1.5 6 6 11"/></svg><span>${esc(labelOf(back))}</span></button>`;
+      if (back && (back.sel || back.focus)) left = `<button type="button" data-back aria-label="Back"><svg width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 1L1.5 6 6 11"/></svg><span>${esc(labelOf(back))}</span></button>`;
       else if (S.sel && S.focus) left = `<button type="button" data-unsel><svg width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 1L1.5 6 6 11"/></svg><span>${esc(labelOf({ sel: "", focus: S.focus }))}</span></button>`;
       bar = `<div class="bar">${left || "<span></span>"}<button type="button" class="x" data-close aria-label="Close">×</button></div>`;
     }
@@ -1038,7 +911,7 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
     if (st.sel && byId.has(st.sel)) return isCategoryRoot(st.sel) ? catOf(st.sel).title : byId.get(st.sel).name;
     if (st.focus.startsWith("j:") && jById.has(st.focus.slice(2))) return jById.get(st.focus.slice(2)).name;
     if (st.focus.startsWith("l:")) return st.focus.slice(2);
-    return { planned: "Planned", stale: "May be stale", away: "Only on other branches", archived: "Archived" }[st.focus] || "Overview";
+    return { planned: "Planned", stale: "May be stale", away: "Only on other branches" }[st.focus] || "Overview";
   }
 
   function render(opts = {}) {
