@@ -876,6 +876,8 @@ ol.steps li { margin: 0 0 4px; padding-left: 2px; }
       facts.push(`<button type="button" class="item" data-focus="l:${esc(moving.sort((a, b) => b.lastActive - a.lastActive)[0].branch)}"><i class="sym green"></i><span class="t"><b>${plural(moving.length, "lane")} changed today</b><small>${nShared ? `${plural(nShared, "feature")} changed in more than one` : "No feature is changed in two of them"}</small></span></button>`);
     }
     if (facts.length) h += `<div class="facts list">${facts.join("")}</div>`;
+    const load = entries.filter(f => f.usedBy.length >= 3).sort((a, b) => b.usedBy.length - a.usedBy.length).slice(0, 5);
+    if (load.length && entries.length > 30) h += `<h4>Used most by other features</h4><div class="list">${load.map(f => item(f, `<small>used by ${f.usedBy.length}</small>`)).join("")}</div>`;
     return h;
   }
 
